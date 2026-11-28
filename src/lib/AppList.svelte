@@ -100,7 +100,7 @@
       {:else}<span class="appic" style:background="hsl({hue(it.name)} 38% 34%)">{it.name.slice(0, 1).toUpperCase()}</span>{/if}
       <div class="who">
         <div class="nm">{it.name}</div>
-        <div class="src"><span class="tag">{TAG[it.kind ?? ''] ?? it.kind}</span>{it.locked ? it.reasons[0]?.text.replace('. Sift will not remove it.', '') : detail(it)}</div>
+        <div class="src"><span class="tag">{TAG[it.kind ?? ''] ?? it.kind}</span>{it.locked ? it.reasons[0]?.text.replace('. Headroom will not remove it.', '') : detail(it)}</div>
       </div>
       <div class="left">
         {#if left.length}<b class="num">{bytes(sizeOf(left))}</b> in {left.length} {left.length === 1 ? 'folder' : 'folders'}{:else}—{/if}

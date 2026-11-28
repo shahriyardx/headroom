@@ -31,11 +31,11 @@
 
 <aside class="side">
   <i class="nav-pill" class:ready={pill.ready} style:transform="translateY({pill.y}px)" style:height="{pill.h}px"></i>
-  <div class="brand"><div class="mark"><i></i></div>Sift</div>
+  <div class="brand"><div class="mark"><i></i></div>Headroom</div>
   {#if update.version}
     <div class="upd">
       {#if update.mode === 'manual'}
-        <button onclick={() => openUrl('https://github.com/shahriyardx/sift-cleaner/releases/latest')}><Icon name="arrow" />Sift {update.version} is out</button>
+        <button onclick={() => openUrl('https://github.com/shahriyardx/headroom/releases/latest')}><Icon name="arrow" />Headroom {update.version} is out</button>
       {:else if update.busy}
         <span class="upd-busy">Updating… {update.pct}%</span><i class="upd-bar" style:width="{update.pct}%"></i>
       {:else}

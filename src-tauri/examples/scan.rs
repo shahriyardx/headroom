@@ -1,9 +1,9 @@
 // Prints a real scan of this machine. Read-only: deletes nothing.
 fn main() {
-    let home = sift_lib::util::home();
-    let cfg = sift_lib::config::load(&sift_lib::config::path(&home));
-    let r = sift_lib::scan::scan_all(&home, &cfg, &|p| {
-        if let sift_lib::model::Progress::Area { area, size, .. } = p {
+    let home = headroom_lib::util::home();
+    let cfg = headroom_lib::config::load(&headroom_lib::config::path(&home));
+    let r = headroom_lib::scan::scan_all(&home, &cfg, &|p| {
+        if let headroom_lib::model::Progress::Area { area, size, .. } = p {
             eprintln!("done: {area} {:.1} GB", size as f64 / 1e9)
         }
     });

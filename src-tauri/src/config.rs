@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     #[serde(default)]
     pub ignored_projects: Vec<PathBuf>,
-    /// macOS login items Sift switched off: (name, app path), to switch them on again.
+    /// macOS login items Headroom switched off: (name, app path), to switch them on again.
     #[serde(default)]
     pub disabled_login_items: Vec<(String, String)>,
 }
@@ -15,7 +15,7 @@ pub fn path(home: &Path) -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"))
-        .join("sift/config.json")
+        .join("headroom/config.json")
 }
 
 /// Missing or invalid file means an empty config.
@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn add_ignored_creates_file_and_skips_duplicates() {
         let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("sift/config.json");
+        let file = t.path().join("headroom/config.json");
         add_ignored(&file, Path::new("/home/u/dev/keep")).unwrap();
         add_ignored(&file, Path::new("/home/u/dev/keep")).unwrap();
         assert_eq!(load(&file).ignored_projects, vec![PathBuf::from("/home/u/dev/keep")]);

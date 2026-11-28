@@ -14,7 +14,7 @@
   let confirming = $state(false);
   let error = $state('');
 
-  // Paths Sift already knows how to clean: shown green.
+  // Paths Headroom already knows how to clean: shown green.
   const cleanable = $derived(new Set((app.result?.items ?? []).flatMap((i) => [i, ...i.children]).map((i) => i.path).filter(Boolean)));
 
   // Blocks under 1% of the folder become one "smaller items" block: tiny
@@ -110,7 +110,7 @@
     {:else}<span class="crumb">Files /</span> Disk map{/if}
   </h2>
   <div class="r">
-    {#if map.root}<div class="legend"><span><em class="lg-dir"></em>Folder</span><span><em class="lg-clean"></em>Sift can clean it</span></div>
+    {#if map.root}<div class="legend"><span><em class="lg-dir"></em>Folder</span><span><em class="lg-clean"></em>Headroom can clean it</span></div>
       <button class="btn quiet" disabled={map.building} onclick={() => map.build()}><Icon name="refresh" />Measure again</button>{/if}
   </div>
 </div>
@@ -144,7 +144,7 @@
           <span>Files</span><b>{sel.files.toLocaleString()}</b>
           <span>Last changed</span><b>{days(sel.days)}</b>
         </div>
-        {#if cleanable.has(sel.path)}<div class="hint-ok"><Icon name="check" />Sift can clean this safely. Find it in the scan results.</div>{/if}
+        {#if cleanable.has(sel.path)}<div class="hint-ok"><Icon name="check" />Headroom can clean this safely. Find it in the scan results.</div>{/if}
         {#if sel.dir}<p class="tip">Click it again to open it.</p>{/if}
         {#if error}<p class="err">{error}</p>{/if}
         <div class="acts">

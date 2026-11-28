@@ -72,7 +72,7 @@ pub struct Item {
     pub icon: Option<String>,
     /// Apps only: package, aur, flatpak, snap, appimage, web, steam, hand.
     pub kind: Option<&'static str>,
-    /// Apps only: cannot be uninstalled (needed by another package, base system, Sift).
+    /// Apps only: cannot be uninstalled (needed by another package, base system, Headroom).
     pub locked: bool,
     #[serde(skip)]
     pub action: Action,

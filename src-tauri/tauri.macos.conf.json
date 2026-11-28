@@ -3,7 +3,7 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "title": "Sift",
+        "title": "Headroom",
         "width": 1120,
         "height": 740,
         "minWidth": 900,

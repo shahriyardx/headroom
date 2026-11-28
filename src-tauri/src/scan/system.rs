@@ -59,7 +59,7 @@ pub fn scan_logs(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item>
     })
 }
 
-/// Windows has no package cache Sift cleans.
+/// Windows has no package cache Headroom cleans.
 #[cfg(windows)]
 pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
     None

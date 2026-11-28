@@ -1,5 +1,5 @@
 //! Leftovers: settings and data folders from apps that are no longer installed.
-//! Sift only guesses from folder names, so every item needs a look, nothing is
+//! Headroom only guesses from folder names, so every item needs a look, nothing is
 //! ticked, and removal moves the folder to the Trash.
 
 use crate::model::{Action, Item, Reason, Risk};
@@ -86,7 +86,7 @@ pub fn find(roots: &[PathBuf], claimed: &HashSet<String>, candidate: &dyn Fn(&st
                 .why(vec![
                     Reason::ok(format!("Not changed {}", ago(days))),
                     Reason::ok("No installed app or command has this name"),
-                    Reason::bad("Sift guesses from the name. Check it before you remove it."),
+                    Reason::bad("Headroom guesses from the name. Check it before you remove it."),
                 ]);
             it.selected = false;
             items.push(it);

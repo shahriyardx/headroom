@@ -63,7 +63,7 @@ pub fn build(s: Spec, leftovers: Vec<(PathBuf, bool)>, seen: &Mutex<HashSet<(u64
 
     let mut reasons = vec![];
     match &s.locked {
-        Some(why) => reasons.push(Reason::bad(format!("{why}. Sift will not remove it."))),
+        Some(why) => reasons.push(Reason::bad(format!("{why}. Headroom will not remove it."))),
         None if s.package => reasons.push(Reason::ok("No other package needs it")),
         None => {}
     }

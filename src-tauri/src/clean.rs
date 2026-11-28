@@ -227,7 +227,7 @@ pub fn clean_with(
         let locked = parent.get(it.id.as_str()).is_some_and(|p| p.locked);
         if locked {
             progress(&it.id, Step::Start);
-            report(&mut res, it, Err("Locked: Sift will not remove it".into()), true, progress);
+            report(&mut res, it, Err("Locked: Headroom will not remove it".into()), true, progress);
         }
         !locked
     });

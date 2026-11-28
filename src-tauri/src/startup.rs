@@ -19,7 +19,7 @@ pub struct Entry {
     pub admin: bool,
 }
 
-/// `[Desktop Entry]` values Sift needs from an autostart file:
+/// `[Desktop Entry]` values Headroom needs from an autostart file:
 /// (name, exec, on, runs on this desktop).
 pub fn parse_desktop(text: &str, desktop: &str) -> Option<(String, String, bool, bool)> {
     let mut in_entry = false;
@@ -82,7 +82,7 @@ pub fn with_hidden(text: &str, hidden: bool) -> String {
     out.join("\n") + "\n"
 }
 
-/// An autostart file name Sift will touch: one plain `.desktop` file name.
+/// An autostart file name Headroom will touch: one plain `.desktop` file name.
 #[cfg(any(target_os = "linux", test))]
 fn safe_file(name: &str) -> bool {
     name.ends_with(".desktop") && !name.contains(['/', '\\']) && !name.starts_with('.')
@@ -232,7 +232,7 @@ mod imp {
         let file = crate::config::path(home);
         let mut cfg = crate::config::load(&file);
         if on {
-            let (_, path) = cfg.disabled_login_items.iter().find(|(n, _)| n == name).cloned().ok_or("Sift does not know where this app is")?;
+            let (_, path) = cfg.disabled_login_items.iter().find(|(n, _)| n == name).cloned().ok_or("Headroom does not know where this app is")?;
             // Names and paths go in as script arguments, never into the script text.
             output("osascript", &["-e", "on run argv", "-e", "tell application \"System Events\" to make login item at end with properties {path:(item 1 of argv), hidden:false}", "-e", "end run", &path])
                 .ok_or("Could not add the login item")?;

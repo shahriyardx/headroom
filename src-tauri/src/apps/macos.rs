@@ -13,7 +13,7 @@ pub struct Bundle {
     pub version: String,
 }
 
-/// A bundle id Sift will use in a path: reverse-DNS characters only, no `..`.
+/// A bundle id Headroom will use in a path: reverse-DNS characters only, no `..`.
 /// The id comes from the app's own Info.plist, so it is untrusted.
 fn safe_id(id: &str) -> bool {
     !id.is_empty()
@@ -22,12 +22,12 @@ fn safe_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-/// An app name Sift will use as a single folder name.
+/// An app name Headroom will use as a single folder name.
 fn safe_name(name: &str) -> bool {
     name.len() >= 3 && !name.starts_with('.') && !name.contains('/') && !name.contains('\0')
 }
 
-/// `plutil -convert json -o - Info.plist` output -> the fields Sift needs.
+/// `plutil -convert json -o - Info.plist` output -> the fields Headroom needs.
 pub fn parse_bundle(json: &str) -> Option<Bundle> {
     let v: Value = serde_json::from_str(json).ok()?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -39,12 +39,12 @@ pub fn parse_bundle(json: &str) -> Option<Bundle> {
     Some(Bundle { id, name, icon: s("CFBundleIconFile"), version: s("CFBundleShortVersionString") })
 }
 
-/// Apps Sift never removes.
+/// Apps Headroom never removes.
 pub fn locked_reason(id: &str) -> Option<String> {
     if id.starts_with("com.apple.") {
         Some("Part of macOS".into())
-    } else if id == "dev.sift.cleaner" {
-        Some("This is Sift".into())
+    } else if id == "dev.shahriyardx.headroom" {
+        Some("This is Headroom".into())
     } else {
         None
     }
@@ -151,7 +151,7 @@ fn icon_png(app: &Path, icon: &str) -> Option<String> {
     // Icons are converted in parallel: give every conversion its own file.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let out = std::env::temp_dir().join(format!("sift-icon-{}-{n}.png", std::process::id()));
+    let out = std::env::temp_dir().join(format!("headroom-icon-{}-{n}.png", std::process::id()));
     output("sips", &["-s", "format", "png", "-Z", "64", &icns.to_string_lossy(), "--out", &out.to_string_lossy()])?;
     let url = super::data_url(&out);
     let _ = fs::remove_file(&out);
@@ -213,9 +213,9 @@ mod tests {
     }
 
     #[test]
-    fn apple_apps_and_sift_are_locked() {
+    fn apple_apps_and_headroom_are_locked() {
         assert!(locked_reason("com.apple.Safari").is_some());
-        assert!(locked_reason("dev.sift.cleaner").is_some());
+        assert!(locked_reason("dev.shahriyardx.headroom").is_some());
         assert!(locked_reason("com.spotify.client").is_none());
     }
 

@@ -1,4 +1,4 @@
-//! The few Windows API calls Sift needs: free disk space, the Recycle Bin, and
+//! The few Windows API calls Headroom needs: free disk space, the Recycle Bin, and
 //! starting an uninstaller with the admin prompt.
 
 use std::ffi::OsStr;

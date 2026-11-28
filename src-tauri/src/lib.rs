@@ -118,7 +118,7 @@ async fn startup_set(id: String, on: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || startup::set(&util::home(), &id, on)).await.map_err(|e| e.to_string())?
 }
 
-/// How this copy of Sift updates: "app" (in-app updater) or "manual" (a
+/// How this copy of Headroom updates: "app" (in-app updater) or "manual" (a
 /// Linux .deb/.rpm or unpacked install: the package manager or get.sh does it).
 #[tauri::command]
 fn update_mode() -> &'static str {

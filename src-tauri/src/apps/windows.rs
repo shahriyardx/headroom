@@ -102,13 +102,13 @@ fn icon_exe(icon: &str) -> Option<&str> {
     f.to_lowercase().ends_with(".exe").then_some(f)
 }
 
-/// Apps Sift never removes.
+/// Apps Headroom never removes.
 pub fn locked_reason(name: &str, publisher: &str) -> Option<String> {
     let n = name.to_lowercase();
-    if n == "sift" || publisher.eq_ignore_ascii_case("shahriyardx") {
-        Some("This is Sift".into())
+    if n == "headroom" || publisher.eq_ignore_ascii_case("shahriyardx") {
+        Some("This is Headroom".into())
     } else if n.contains("webview2") {
-        Some("Sift and other apps need it".into())
+        Some("Headroom and other apps need it".into())
     } else if n.contains("microsoft edge") {
         Some("Part of Windows".into())
     } else if ["microsoft visual c++", "microsoft .net", "windows software development kit", "windows sdk", "windows app runtime", "windows desktop runtime"]
@@ -300,10 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn runtimes_webview_and_sift_are_locked() {
+    fn runtimes_webview_and_headroom_are_locked() {
         assert!(locked_reason("Microsoft Visual C++ 2015-2022 Redistributable (x64)", "Microsoft Corporation").is_some());
         assert!(locked_reason("Microsoft Edge WebView2 Runtime", "Microsoft Corporation").is_some());
-        assert!(locked_reason("Sift", "shahriyardx").is_some());
+        assert!(locked_reason("Headroom", "shahriyardx").is_some());
         assert!(locked_reason("7-Zip 24.08 (x64)", "Igor Pavlov").is_none());
     }
 

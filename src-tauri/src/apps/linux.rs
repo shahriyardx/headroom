@@ -4,7 +4,7 @@ use crate::util::parse_iec;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The parts of a `.desktop` file Sift needs.
+/// The parts of a `.desktop` file Headroom needs.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Entry {
     pub name: String,
@@ -227,7 +227,7 @@ pub fn trusted_owner(pkg: &str, prog: &str, names: &[String], overrides_system: 
     pkg == base || names.iter().any(|n| n == pkg)
 }
 
-/// A launcher icon Sift may delete: a file in the private launcher icon folders,
+/// A launcher icon Headroom may delete: a file in the private launcher icon folders,
 /// used by this launcher only (`refs` counts launchers pointing at it).
 pub fn own_icon(icon: &str, home: &Path, refs: &dyn Fn(&Path) -> usize) -> Option<PathBuf> {
     let p = PathBuf::from(icon);
@@ -692,8 +692,8 @@ mod tests {
         let home = Path::new("/home/u");
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(hand_dir(Path::new("/home/u/.local/zed.app/bin/zed"), home, &names(&["zed"])), Some(PathBuf::from("/home/u/.local/zed.app")));
-        // ~/.local/bin/sift must never become ~/.local
-        assert_eq!(hand_dir(Path::new("/home/u/.local/bin/sift"), home, &names(&["sift"])), None);
+        // ~/.local/bin/headroom must never become ~/.local
+        assert_eq!(hand_dir(Path::new("/home/u/.local/bin/headroom"), home, &names(&["headroom"])), None);
         assert_eq!(hand_dir(Path::new("/home/u/bin/tool"), home, &names(&["tool"])), None);
         assert_eq!(hand_dir(Path::new("/home/u/apps/ac"), home, &names(&["ac"])), None);
         assert_eq!(hand_dir(Path::new("/opt/zed.app/bin/zed"), home, &names(&["zed"])), None);

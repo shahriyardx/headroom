@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Windows setup .exe of Sift on Linux (no CI, no Windows machine):
+# Builds the Windows setup .exe of Headroom on Linux (no CI, no Windows machine):
 # cross-compiles with cargo-xwin and packs it with NSIS.
 #
 # Needs: rustup with the x86_64-pc-windows-msvc target, cargo-xwin, clang/lld/llvm,
@@ -8,9 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
-# Update files are signed with Sift's updater key (not code signing). Keep it
+# Update files are signed with Headroom's updater key (not code signing). Keep it
 # private and backed up: without it, installed copies can never update again.
-key="${SIFT_UPDATER_KEY:-$HOME/.config/sift-release/updater.key}"
+key="${HEADROOM_UPDATER_KEY:-$HOME/.config/headroom-release/updater.key}"
 [ -f "$key" ] || key="updater.key" # or a copy in the project folder (git ignores it)
 [ -f "$key" ] || { echo "Missing the updater key at $key (see CONTRIBUTING.md)"; exit 1; }
 export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
@@ -30,7 +30,7 @@ nsis="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/NSIS"
 info=$(makensis -HDRINFO 2>/dev/null)
 nver=$(makensis -VERSION | sed 's/^v//')
 strlen=$(grep -o 'NSIS_MAX_STRLEN=[0-9]*' <<<"$info" | cut -d= -f2)
-stamp="$nsis/.sift-$nver-$strlen"
+stamp="$nsis/.headroom-$nver-$strlen"
 # These files end up inside every installer: only known downloads are used.
 # SHA-256 of the official zips (their MD5 matches SourceForge's published one).
 declare -A NSIS_SHA256=(

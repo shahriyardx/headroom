@@ -51,7 +51,7 @@ pub fn valid_pkg(name: &str) -> bool {
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Run a program with an argument array, killing it after `limit`.
-/// A hung tool (stuck docker daemon, locked cache) can never freeze Sift.
+/// A hung tool (stuck docker daemon, locked cache) can never freeze Headroom.
 pub fn run_for(program: &str, args: &[&str], limit: Duration) -> Result<Output, String> {
     let mut cmd = Command::new(program);
     // Windows: a console program started from a GUI app would flash a window.

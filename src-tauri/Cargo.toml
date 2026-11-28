@@ -1,6 +1,6 @@
 [package]
-name = "sift"
-version = "0.0.5"
+name = "headroom"
+version = "0.0.1"
 description = "Find and clean what fills your disk"
 authors = ["shahriyardx"]
 edition = "2024"
@@ -11,7 +11,7 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "sift_lib"
+name = "headroom_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
