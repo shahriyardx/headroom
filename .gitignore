@@ -9,3 +9,7 @@ dist/
 # Private planning notes and mockups (contain local machine data)
 docs/superpowers/
 docs/mockups/
+
+# Updater signing key: never commit
+updater.key
+*.key

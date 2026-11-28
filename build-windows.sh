@@ -11,6 +11,7 @@ ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -
 # Update files are signed with Sift's updater key (not code signing). Keep it
 # private and backed up: without it, installed copies can never update again.
 key="${SIFT_UPDATER_KEY:-$HOME/.config/sift-release/updater.key}"
+[ -f "$key" ] || key="updater.key" # or a copy in the project folder (git ignores it)
 [ -f "$key" ] || { echo "Missing the updater key at $key (see CONTRIBUTING.md)"; exit 1; }
 export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 
