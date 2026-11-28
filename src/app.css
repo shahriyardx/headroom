@@ -101,7 +101,10 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .banner b { color: var(--fg); font-weight: 500; }
 .banner .btn { margin-left: auto; height: 24px; }
 .banner .fail { width: 100%; font-size: 12px; color: var(--fg-3); }
-.banner.warn { background: rgba(224,163,54,.1); border-color: transparent; border-radius: 10px; color: var(--fg-2); box-shadow: inset 3px 0 0 var(--review); padding-left: 16px; }
+.notice { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 9px 14px; border-radius: 10px; background: var(--raise); font-size: 12.5px; }
+.notice .ic { color: var(--review); }
+.notice b { font-weight: 600; }
+.notice span { color: var(--fg-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Checkbox and pills */
 .cb { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); flex: none; display: grid; place-items: center; }
