@@ -21,16 +21,43 @@ command -v bun >/dev/null || { echo "Install Bun first: https://bun.sh"; exit 1;
 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 bun install
-bun run tauri build --target universal-apple-darwin --bundles app,dmg
+bun run tauri build --target universal-apple-darwin --bundles app
 
-dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*_"$ver"_*.dmg | head -1)
+bundle=src-tauri/target/universal-apple-darwin/release/bundle
+app="$bundle/macos/Headroom.app"
 out=dist/release
 mkdir -p "$out"
-cp "$dmg" "$out/"
-# The updater downloads the app as a .tar.gz (one universal file for both Mac kinds).
-app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Headroom.app.tar.gz
-cp "$app" "$out/Headroom_${ver}_universal.app.tar.gz"
-cp "$app.sig" "$out/Headroom_${ver}_universal.app.tar.gz.sig"
+
+# Free app signing: a self-signed certificate keeps the app's identity the same from
+# build to build, so macOS remembers Full Disk Access across updates. (An ad-hoc
+# signature changes every build and macOS forgets the permission each time.)
+# The app is signed here, then the .dmg and the update file are made from it.
+cert="${HEADROOM_SIGN_CERT:-$HOME/.config/headroom-release/signing.p12}"
+if [ -f "$cert" ]; then
+  kc="$(mktemp -d)/sign.keychain-db"
+  trap 'security delete-keychain "$kc" >/dev/null 2>&1 || true' EXIT
+  security create-keychain -p pw "$kc"
+  security unlock-keychain -p pw "$kc"
+  security import "$cert" -k "$kc" -P headroom -T /usr/bin/codesign >/dev/null
+  security set-key-partition-list -S apple-tool:,apple: -s -k pw "$kc" >/dev/null
+  codesign --force --deep --keychain "$kc" -s "Headroom Self-Signed" "$app"
+else
+  echo "No signing certificate at $cert: the app stays ad-hoc signed and macOS will ask for permissions again after each update."
+fi
+
+# Drag-to-Applications disk image.
+stage="$(mktemp -d)"
+cp -R "$app" "$stage/"
+ln -s /Applications "$stage/Applications"
+dmg="$out/Headroom_${ver}_universal.dmg"
+rm -f "$dmg"
+hdiutil create -quiet -volname Headroom -srcfolder "$stage" -format UDZO "$dmg"
+rm -rf "$stage"
+
+# The updater downloads the app as a signed .tar.gz (one universal file for both Mac kinds).
+tgz="$out/Headroom_${ver}_universal.app.tar.gz"
+tar -czf "$tgz" -C "$bundle/macos" Headroom.app
+bun run tauri signer sign "$tgz" >/dev/null
 (cd "$out" && shasum -a 256 ./*_"$ver"_*.dmg > SHA256SUMS-macos.txt)
 echo "Built: $out/$(basename "$dmg")"
 
