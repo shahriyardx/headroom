@@ -122,7 +122,7 @@ pub fn locked_reason(name: &str, publisher: &str) -> Option<String> {
 }
 
 /// Generic names that never prove a folder belongs to one app.
-const GENERIC: &[&str] = &[
+pub const GENERIC: &[&str] = &[
     "app", "apps", "bin", "launcher", "update", "updater", "uninstall", "uninst", "unins000", "setup", "install", "installer", "helper",
     "microsoft", "google", "packages", "programs", "temp", "crashdumps", "npm", "npm-cache", "pip", "uv", "nuget", "yarn", "local",
     "roaming", "locallow", "windows", "common files", "publishers", "virtualstore", "comms", "connecteddevicesplatform", "d3dscache",

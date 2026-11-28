@@ -18,6 +18,8 @@ const MARKERS: [&str; 5] = ["package.json", "pyproject.toml", "requirements.txt"
 pub struct Walk {
     pub targets: Vec<PathBuf>,
     pub large_files: Vec<PathBuf>,
+    /// Every file of 1 MB or more with its size, for the duplicate check.
+    pub files: Vec<(PathBuf, u64)>,
 }
 
 /// Folders directly in home that hold app data, not projects.
@@ -33,7 +35,7 @@ const SKIP_AT_HOME: &[&str] = &[];
 /// qualifying target folders. Calls `tick(files_seen, current_dir)` at most every
 /// 50 ms, and once at the end.
 pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
-    let mut w = Walk { targets: vec![], large_files: vec![] };
+    let mut w = Walk { targets: vec![], large_files: vec![], files: vec![] };
     let mut stack = vec![root.to_path_buf()];
     let mut last = Instant::now();
     let mut current = root.to_path_buf();
@@ -66,7 +68,11 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
                 }
             } else if ft.is_file() {
                 FILES.fetch_add(1, Ordering::Relaxed);
-                if e.metadata().map(|m| m.len() >= GB).unwrap_or(false) {
+                let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+                if len >= super::duplicates::MIN {
+                    w.files.push((path.clone(), len));
+                }
+                if len >= GB {
                     w.large_files.push(path);
                 }
             }

@@ -175,7 +175,7 @@ pub fn candidate_names(raw: &[&str]) -> Vec<String> {
 }
 
 /// Folders every app shares. Never offered as one app's leftovers.
-const SHARED: &[&str] = &[
+pub const SHARED: &[&str] = &[
     "gtk-2.0", "gtk-3.0", "gtk-4.0", "dconf", "pulse", "fontconfig", "systemd", "applications", "icons", "fonts",
     "mime", "trash", "autostart", "menus", "environment.d", "user-dirs.dirs", "xdg-desktop-portal", "keyrings",
     "recently-used.xbel", "flatpak", "nautilus", "thumbnails", "pipewire", "wireplumber", "hypr", "omarchy", "steam",

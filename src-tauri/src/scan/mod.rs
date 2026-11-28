@@ -1,4 +1,7 @@
 pub mod docker;
+pub mod duplicates;
+pub mod iphone;
+pub mod leftovers;
 pub mod projects;
 pub mod system;
 pub mod toolchains;
@@ -93,6 +96,64 @@ pub fn rescan_docker() -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
+/// Normalised names of everything installed or already shown: apps (name,
+/// details, their folders), commands on PATH, installed packages, and names
+/// apps share. A folder with one of these names is never a leftover.
+fn claimed_names(items: &[Item]) -> HashSet<String> {
+    use leftovers::norm;
+    let mut out: HashSet<String> = HashSet::new();
+    for it in items.iter().flat_map(|i| std::iter::once(i).chain(i.children.iter())) {
+        out.insert(norm(&it.name));
+        if let Some(p) = &it.path {
+            out.extend(Path::new(p).file_name().map(|f| norm(&f.to_string_lossy())));
+        }
+        if it.area == "apps" {
+            // "pacman · chromium", "App · com.vendor.app · 1.2", "App · Publisher · 3.0"
+            for part in it.meta.as_deref().unwrap_or("").split(" · ").skip(1) {
+                if part.chars().any(|c| c.is_alphabetic()) {
+                    out.insert(norm(part));
+                }
+            }
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                out.insert(norm(n.strip_suffix(".exe").unwrap_or(&n)));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        out.extend(output("pacman", &["-Qq"]).unwrap_or_default().lines().map(norm));
+        out.extend(crate::apps::linux::SHARED.iter().map(|s| norm(s)));
+        out.extend(LINUX_COMMON.iter().map(|s| norm(s)));
+        for dir in crate::apps::linux::entry_dirs(&crate::util::home()) {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if let Some(stem) = n.strip_suffix(".desktop") {
+                    out.insert(norm(stem));
+                    out.extend(stem.rsplit('.').next().map(norm));
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    out.extend(crate::apps::windows::GENERIC.iter().map(|s| norm(s)));
+    out.remove("");
+    out
+}
+
+/// Folders desktops and common tools keep in ~/.config and ~/.local/share.
+#[cfg(target_os = "linux")]
+const LINUX_COMMON: &[&str] = &[
+    "applications", "icons", "fonts", "themes", "sounds", "backgrounds", "desktop-directories", "mime", "systemd", "dconf", "pulse",
+    "gvfs-metadata", "gnome-shell", "kde", "plasma", "xfce4", "tracker", "tracker3", "evolution", "keyrings", "user-places.xbel",
+    "recently-used.xbel", "Trash", "nautilus", "flatpak", "containers", "gtk-2.0", "gtk-3.0", "gtk-4.0", "qt5ct", "qt6ct", "fontconfig",
+    "ibus", "fcitx", "fcitx5", "xdg-desktop-portal", "autostart", "menus", "environment.d", "user-dirs.dirs", "go", "nvim", "vim",
+];
+
 /// Summary of one finished area for the scanning screen. Works on leaves
 /// (project folders, not projects).
 fn area_done(area: &str, items: &[Item]) -> Progress {
@@ -134,7 +195,9 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             done("projects", &p);
             let l = projects::large_file_items(&w.large_files, now);
             done("large_files", &l);
-            (p, l)
+            let d = duplicates::find(w.files, now);
+            done("duplicates", &d);
+            (p, l, d)
         });
         let docker = s.spawn(|| {
             let r = docker::scan_docker();
@@ -163,22 +226,27 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
         });
         let sys = s.spawn(|| {
             let parts = [("logs", system::scan_logs(home, &seen)), ("trash", system::scan_trash(home, &seen)), ("packages", system::scan_packages(&seen))];
-            parts
+            let mut v: Vec<Item> = parts
                 .into_iter()
                 .flat_map(|(area, it)| {
                     let v: Vec<Item> = it.into_iter().collect();
                     done(area, &v);
                     v
                 })
-                .collect::<Vec<Item>>()
+                .collect();
+            let b = iphone::scan_backups(&iphone::backup_roots(home), now, &seen);
+            done("iphone", &b);
+            v.extend(b);
+            v
         });
 
         match walk.join() {
-            Ok((p, l)) => {
+            Ok((p, l, d)) => {
                 items.extend(p);
                 items.extend(l);
+                items.extend(d);
             }
-            Err(_) => errors.extend(crashed(&["projects", "large_files"])),
+            Err(_) => errors.extend(crashed(&["projects", "large_files", "duplicates"])),
         }
         match docker.join() {
             Ok(Ok(v)) => items.extend(v),
@@ -195,9 +263,19 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
         }
         match sys.join() {
             Ok(v) => items.extend(v),
-            Err(_) => errors.extend(crashed(&["logs", "trash", "packages"])),
+            Err(_) => errors.extend(crashed(&["logs", "trash", "packages", "iphone"])),
         }
     });
+
+    // Leftovers need to know every installed app, so they come last.
+    let claimed = claimed_names(&items);
+    #[cfg(target_os = "macos")]
+    let candidate = leftovers::mac_candidate;
+    #[cfg(not(target_os = "macos"))]
+    let candidate = |_: &str| true;
+    let left = leftovers::find(&leftovers::roots(home), &claimed, &candidate, home, now, &seen);
+    done("leftovers", &left);
+    items.extend(left);
 
     assign_ids(&mut items);
     ScanResult { home: home.display().to_string(), os: std::env::consts::OS, items, disk: disk(home), errors }
