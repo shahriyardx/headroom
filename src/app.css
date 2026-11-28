@@ -358,11 +358,11 @@ html.mac .btn { border-radius: 6px; height: 26px; border-color: rgba(255,255,255
 html.mac .btn.pri { background: #e8e8ed; border-color: transparent; color: #1c1c1e; }
 html.mac .btn.quiet { background: none; box-shadow: none; }
 html.mac .card { border-radius: 8px; }
-html.mac .row:hover, html.mac .tr:hover, html.mac .tr.open, html.mac .show-all:hover { background: rgba(255,255,255,.04); }
+.row:hover, .tr:hover, .tr.open, .show-all:hover { background: rgba(255,255,255,.04); }
 /* Inset, rounded rows: hover and open states float inside the list instead of running edge to edge. */
-html.mac .list { padding: 0 12px 12px; }
-html.mac .thead, html.mac .tr { padding: 0 12px; }
-html.mac .tr { border-radius: 8px; border-bottom-color: transparent; }
-html.mac .thead { border-bottom-color: var(--line); }
-html.mac .row { margin: 0 -8px; padding: 0 12px; border-radius: 8px; border-bottom-color: transparent; }
-html.mac .show-all { border-radius: 8px; border-bottom: 0; }
+.list { padding: 0 12px 12px; }
+.thead, .tr { padding: 0 12px; }
+.tr { border-radius: 8px; border-bottom-color: transparent; }
+.thead { border-bottom-color: var(--line); }
+.row { margin: 0 -8px; padding: 0 12px; border-radius: 8px; border-bottom-color: transparent; }
+.show-all { border-radius: 8px; border-bottom: 0; }
