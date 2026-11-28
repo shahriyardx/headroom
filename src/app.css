@@ -418,13 +418,13 @@ html.mac .card { border-radius: 8px; }
 .panel .acts .btn.warn { border-color: var(--careful); color: var(--careful); }
 
 /* ---- Startup ---- */
-.st .thead, .st .tr { grid-template-columns: 30px minmax(0, 1fr) 150px 44px; }
-.st .thead .rt { text-align: right; }
+.startup-list .thead, .startup-list .tr { grid-template-columns: 30px minmax(0, 1fr) 150px 44px; }
+.startup-list .thead .rt { text-align: right; }
 .st-note { display: flex; gap: 9px; align-items: center; margin: 14px 20px 10px; padding: 10px 12px; border-radius: 8px; background: var(--raise); color: var(--fg-2); font-size: 12.5px; }
 .st-note .ic { width: 14px; height: 14px; color: var(--fg-3); flex: none; }
-.st .notice { margin: 0 20px 10px; }
-.st .tag { justify-self: start; font-size: 10.5px; color: var(--fg-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
-.st .tr.off .nm, .st .tr.off .pth { color: var(--fg-3); }
+.startup-list .notice { margin: 0 20px 10px; }
+.startup-list .tag { justify-self: start; font-size: 10.5px; color: var(--fg-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.startup-list .tr.off .nm, .startup-list .tr.off .pth { color: var(--fg-3); }
 .tog { width: 32px; height: 18px; border-radius: 9px; background: var(--line-2); position: relative; justify-self: end; border: 0; padding: 0; transition: background .15s; }
 .tog::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--fg-2); top: 2px; left: 2px; transition: left .15s var(--ease); }
 .tog.on { background: var(--safe); }

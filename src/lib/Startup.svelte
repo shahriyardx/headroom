@@ -40,7 +40,7 @@
   <h2><span class="crumb">Apps /</span> Startup</h2>
   <div class="r">{#if startup.items}{startup.items.length} apps · {on} start with your computer{/if}</div>
 </div>
-<div class="list st">
+<div class="list startup-list">
   <div class="st-note"><Icon name="info" />These apps start when you log in. Turning one off only stops that: the app stays installed, and you can turn it on again.</div>
   {#if error}<div class="notice"><Icon name="alert" /><span>{error}</span></div>{/if}
   {#if !startup.items}
