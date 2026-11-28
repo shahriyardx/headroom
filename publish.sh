@@ -9,7 +9,8 @@ ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -
 repo=shahriyardx/headroom
 out=dist/release
 
-mapfile -t files < <(cd "$out" && ls | grep -E "(_|-)${ver//./\\.}(_|-)|^SHA256SUMS-" | grep -v '\.sig$')
+files=()
+while IFS= read -r f; do files+=("$f"); done < <(cd "$out" && ls | grep -E "(_|-)${ver//./\\.}(_|-)|^SHA256SUMS-" | grep -v '\.sig$')
 [ "${#files[@]}" -gt 0 ] || { echo "No files for $ver in $out. Build first."; exit 1; }
 
 gh release view "v$ver" -R "$repo" >/dev/null 2>&1 || gh release create "v$ver" -R "$repo" --title "Headroom $ver" --notes "Headroom $ver"
