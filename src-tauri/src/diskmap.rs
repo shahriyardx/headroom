@@ -94,7 +94,7 @@ impl Map {
 
     /// What is directly inside `dir`, biggest first. `dir` must be inside the map.
     pub fn list(&self, dir: &Path, now: SystemTime) -> Result<Vec<Node>, String> {
-        if !dir.starts_with(&self.root) {
+        if !dir.starts_with(&self.root) || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
             return Err("Outside the map".into());
         }
         let rd = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -165,6 +165,7 @@ mod tests {
         assert!(top[0].dir && top[0].files == 2);
         assert!(top[1].files == 1, "small folders are measured when shown");
         assert!(m.list(Path::new("/"), SystemTime::now()).is_err());
+        assert!(m.list(&h.join("Videos/../.."), SystemTime::now()).is_err(), "no way out with ..");
 
         let big = m.list(&h.join("Videos"), SystemTime::now()).unwrap()[0].clone();
         m.forget(&h.join("Videos/big"), big.size, big.files);

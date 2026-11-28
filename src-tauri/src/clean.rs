@@ -232,6 +232,16 @@ pub fn clean_with(
         !locked
     });
 
+    // Duplicates: when every copy of a file is picked, the first (oldest) stays.
+    for group in items.iter().filter(|i| i.group == "duplicates" && !i.children.is_empty()) {
+        if group.children.iter().all(|c| chosen.iter().any(|x| x.id == c.id)) {
+            let keep = &group.children[0];
+            chosen.retain(|x| x.id != keep.id);
+            progress(&keep.id, Step::Start);
+            report(&mut res, keep, Err("Kept: one copy always stays".into()), true, progress);
+        }
+    }
+
     let (root, mut user): (Vec<&Item>, Vec<&Item>) =
         chosen.into_iter().partition(|i| matches!(i.action, Action::Root(_) | Action::Pacman(_)));
     if !root.is_empty() {
@@ -484,5 +494,26 @@ mod tests {
         assert_eq!(root_error(Some(127), ""), "Not allowed: wrong password or no admin rights");
         assert_eq!(root_error(Some(1), "warning: x\nerror: target not found: foo\n"), "error: target not found: foo");
         assert_eq!(root_error(None, ""), "An admin command failed");
+    }
+
+    #[test]
+    fn one_copy_of_a_duplicate_always_stays() {
+        let (_t, home) = setup();
+        for f in ["a.mov", "b.mov"] {
+            fs::write(home.join(f), "x").unwrap();
+        }
+        let mut group = item("duplicates:duplicates:/a", 1, Action::None);
+        group.group = "duplicates";
+        let copy = |id: &str, f: &str| {
+            let mut c = item(id, 1, Action::RemoveFiles(vec![home.join(f)]));
+            c.group = "dup_copy";
+            c
+        };
+        group.children = vec![copy("c1", "a.mov"), copy("c2", "b.mov")];
+        let r = clean_with(&[group], &["c1".into(), "c2".into()], &home, &|_, _| {}, &|_| Ok(()));
+        assert!(home.join("a.mov").exists(), "the first (oldest) copy is kept");
+        assert!(!home.join("b.mov").exists());
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(r.failed[0].id, "c1");
     }
 }
