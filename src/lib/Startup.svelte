@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { tilde } from './format';
-  import { startup, type StartupEntry } from './startup.svelte';
+  import { startup, type StartupEntry } from './startupState.svelte';
 
   let error = $state('');
   let working = $state<string | null>(null);

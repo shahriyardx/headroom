@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { AREAS, OWN_PAGE } from './groups';
   import { app, inArea, selectedLeaves, sizeOf } from './store.svelte';
-  import { startup } from './startup.svelte';
+  import { startup } from './startupState.svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { installUpdate, update } from './update.svelte';
 

@@ -6,7 +6,7 @@
   import { TRASH } from './groups';
   import { bytes, tilde } from './format';
   import { app } from './store.svelte';
-  import { map, type MapNode } from './diskmap.svelte';
+  import { map, type MapNode } from './diskMapState.svelte';
 
   let w = $state(0);
   let h = $state(0);
