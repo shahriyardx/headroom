@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { AREAS, GROUPS, RISK } from './groups';
+  import { AREAS, GROUPS, OWN_PAGE, RISK } from './groups';
   import { app, busy, cleaning, jobState, leaves, scan, selectedLeaves, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import { Tween } from 'svelte/motion';
@@ -9,7 +9,7 @@
   import type { Item } from './types';
 
   // Apps are uninstalled from their own screen; they are not junk.
-  const all = $derived(leaves().filter((l) => l.area !== 'apps'));
+  const all = $derived(leaves().filter((l) => !OWN_PAGE.includes(l.area)));
   const groups = $derived.by(() => {
     const m = new Map<string, Item[]>();
     for (const l of all) if (GROUPS[l.group]) m.set(l.group, [...(m.get(l.group) ?? []), l]);
@@ -19,7 +19,7 @@
   });
   const safeSize = $derived(sizeOf(all.filter((l) => l.selected)));
   const reviewSize = $derived(sizeOf(all.filter((l) => !l.selected && l.area !== 'large_files')));
-  const chosen = $derived(selectedLeaves().filter((l) => l.area !== 'apps'));
+  const chosen = $derived(selectedLeaves().filter((l) => !OWN_PAGE.includes(l.area)));
   const chosenSize = $derived(sizeOf(chosen));
   const chosenGroups = $derived(groups.filter((g) => tick(g.ids) !== 'off').length);
   const disk = $derived(app.result!.disk);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { AREAS } from './groups';
+  import { AREAS, OWN_PAGE } from './groups';
   import { app, inArea, selectedLeaves, sizeOf } from './store.svelte';
 
   const live = $derived(app.scanning && !app.quiet);
@@ -21,7 +21,7 @@
 
   const disk = $derived(app.result?.disk);
   const job = $derived(app.job);
-  const chosen = $derived(job ? job.total - job.freed : sizeOf(selectedLeaves().filter((l) => l.area !== 'apps')));
+  const chosen = $derived(job ? job.total - job.freed : sizeOf(selectedLeaves().filter((l) => !OWN_PAGE.includes(l.area))));
   const free = $derived(disk ? disk.free + (job && !job.done ? job.freed : 0) : 0);
 </script>
 
@@ -34,7 +34,7 @@
       <Icon name={a.icon} />{a.label}
       {#if a.key === 'apps'}
         <span class="sz" class:hide={!app.result || live}>{appCount}</span>
-      {:else if a.key !== 'overview'}
+      {:else if !['overview', 'diskmap', 'startup'].includes(a.key)}
         {@const size = areaSize(a.key)}
         <span class="sz" class:hide={size === undefined}>{size === undefined ? '' : bytes(size)}</span>
       {/if}

@@ -1,11 +1,11 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { AREAS, TRASH } from './groups';
+  import { AREAS, TO_TRASH, TRASH } from './groups';
   import { app, busy, clear, ignore, inArea, jobState, leafIds, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import Empty from './Empty.svelte';
-  import { bytes, where } from './format';
+  import { bytes, tilde, where } from './format';
 
   let { area }: { area: string } = $props();
   let query = $state('');
@@ -16,6 +16,12 @@
 
   const meta = $derived(AREAS.find((a) => a.key === area)!);
   const projects = $derived(area === 'projects');
+  const dupes = $derived(area === 'duplicates');
+  // Duplicates: tick every copy except the oldest (listed first).
+  function keepOldest(it: (typeof items)[number]) {
+    clear(it.children.map((c) => c.id));
+    for (const c of it.children.slice(1)) app.selected.add(c.id);
+  }
   const home = $derived(app.result!.home);
   const items = $derived(inArea(area));
   const rows = $derived(
@@ -36,7 +42,7 @@
 
 <div class="top" data-tauri-drag-region>
   <h2>{#if meta.section}<span class="crumb">{meta.section} /</span>{/if} {meta.label}</h2>
-  <div class="r">{items.length} {projects ? 'projects' : 'items'}</div>
+  <div class="r">{items.length} {projects ? 'projects' : dupes ? 'groups of copies' : 'items'}</div>
 </div>
 {#if items.length}
 <div class="tools">
@@ -56,7 +62,7 @@
   {:else if !rows.length}<Empty kind="filter" {area} onclear={() => { query = ''; filter = 'all'; }} />{/if}
   {#if rows.length}
     <div class="thead">
-      <div></div><div>{projects ? 'Project' : 'Name'}</div><div>{projects ? 'Folders' : 'Details'}</div>
+      <div></div><div>{projects ? 'Project' : dupes ? 'File' : 'Name'}</div><div>{projects ? 'Folders' : dupes ? 'Copies' : 'Details'}</div>
       {#if projects}<div>Last commit</div>{/if}<div>Size</div><div></div>
     </div>
   {/if}
@@ -80,11 +86,11 @@
     {#if app.open === it.id}
       <div class="exp">
         <div class="card">
-          {#each it.children as c (c.id)}
+          {#each it.children as c, ci (c.id)}
             {@const cs = jobState([c.id])}
             <div class="fold">
               {#if cs}<StateIcon state={cs} />{:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={busy()} onclick={() => toggle([c.id])}></button>{/if}
-              <span class="n">{c.name}</span><span class="d">{c.meta}</span><span class="z num">{bytes(c.size)}</span>
+              <span class="n">{dupes ? tilde(c.name) : c.name}</span><span class="d">{dupes && ci === 0 ? 'oldest · ' : ''}{c.meta}</span><span class="z num">{bytes(c.size)}</span>
             </div>
           {/each}
           <div class="info">
@@ -97,6 +103,7 @@
             <div class="links">
               {#if it.path}<button onclick={() => revealItemInDir(it.path!)}>Open folder</button>{/if}
               {#if projects}<button onclick={() => ignore(it)}>Never suggest this project</button>{/if}
+              {#if dupes}<button disabled={busy()} onclick={() => keepOldest(it)}>Keep oldest, tick the rest</button>{/if}
             </div>
           </div>
         </div>
@@ -116,7 +123,7 @@
   <div class="r">
     <button class="btn quiet" disabled={busy()} onclick={() => clear(allLeaves.map((l) => l.id))}>Clear selection</button>
     <button class="btn pri" disabled={!chosen.length || busy()} onclick={() => (app.confirm = chosen.map((l) => l.id))}>
-      {area === 'large_files' ? `Move ${bytes(sizeOf(chosen))} to ${TRASH}` : `Delete ${bytes(sizeOf(chosen))}`}
+      {TO_TRASH.includes(area) ? `Move ${bytes(sizeOf(chosen))} to ${TRASH}` : `Delete ${bytes(sizeOf(chosen))}`}
     </button>
   </div>
 </div>

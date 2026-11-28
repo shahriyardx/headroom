@@ -19,6 +19,9 @@
     trash: ['Trash is empty', 'Files you delete in other apps show up here.', '~/.local/share/Trash'],
     packages: ['No old packages', 'Old versions in the pacman cache show up here.', '/var/cache/pacman/pkg'],
     large_files: ['No large files', 'Files over 1 GB in your home folder show up here.', '~'],
+    duplicates: ['No duplicates', 'Exact copies of files over 1 MB show up here.', '~'],
+    leftovers: ['No leftovers', 'Settings and data of apps you removed show up here after 90 days unused.', '~/.config, ~/.local/share'],
+    iphone: ['No iPhone backups', 'Backups of iPhones and iPads show up here.', 'MobileSync'],
   };
   // macOS keeps these in different places.
   const MAC: Record<string, [string, string, string]> = {
@@ -28,6 +31,7 @@
     trash: ['Trash is empty', 'Files you delete in Finder show up here.', '~/.Trash'],
     packages: ['No old downloads', 'Old Homebrew downloads and versions show up here.', 'Homebrew cache'],
     apps: ['No apps found', 'Apps in /Applications show up here.', '/Applications'],
+    leftovers: ['No leftovers', 'Data of apps you removed shows up here after 90 days unused.', '~/Library'],
   };
   const WIN: Record<string, [string, string, string]> = {
     toolchains: ['Developer caches are small', 'npm, pnpm, yarn, bun, pip, uv, Go, Cargo, Gradle and NuGet caches show up here.', '~\\AppData'],
@@ -35,6 +39,7 @@
     logs: ['No crash dumps', 'Memory dumps from apps that crashed show up here.', '~\\AppData\\Local\\CrashDumps'],
     trash: ['Recycle Bin is empty', 'Files you delete in File Explorer show up here.', 'Recycle Bin'],
     apps: ['No apps found', 'Apps from Apps & features show up here.', 'Installed apps'],
+    leftovers: ['No leftovers', 'Data of apps you removed shows up here after 90 days unused.', '~\\AppData'],
   };
   const copy = $derived((app.result?.os === 'macos' ? MAC[area] : app.result?.os === 'windows' ? WIN[area] : undefined) ?? COPY[area] ?? ['Nothing here', 'Nothing to clean.', '~']);
   const icon = $derived(kind === 'clean' ? 'check' : kind === 'error' ? 'alert' : 'search');

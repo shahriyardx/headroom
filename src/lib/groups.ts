@@ -4,6 +4,8 @@ export const RISK: Record<Risk, string> = { safe: 'Safe', review: 'Review', care
 
 /** Running on Windows (WebView2). Known before the first scan finishes. */
 export const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows');
+/** Linux has no iPhone backups to find. */
+const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Linux') && !IS_WINDOWS;
 
 /** What the Trash and the logs are called on this system. */
 export const TRASH = IS_WINDOWS ? 'Recycle Bin' : 'Trash';
@@ -18,14 +20,26 @@ const ALL_AREAS = [
   { key: 'logs', label: 'Logs', icon: 'log', section: 'System' },
   { key: 'trash', label: 'Trash', icon: 'trash', section: 'System' },
   { key: 'packages', label: 'Packages', icon: 'pkg', section: 'System' },
-  { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'System' },
+  { key: 'iphone', label: 'iPhone backups', icon: 'phone', section: 'System' },
+  { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'Apps' },
+  { key: 'leftovers', label: 'Leftovers', icon: 'ghost', section: 'Apps' },
   { key: 'large_files', label: 'Large files', icon: 'file', section: 'Files' },
+  { key: 'duplicates', label: 'Duplicates', icon: 'copy', section: 'Files' },
+  { key: 'diskmap', label: 'Disk map', icon: 'map', section: 'Files' },
 ];
+
+/** Areas with their own tools: their items never count toward the Overview totals. */
+export const OWN_PAGE = ['apps', 'duplicates'];
+
+/** Files that go to the Trash (or Recycle Bin) instead of being deleted. */
+export const TO_TRASH = ['large_files', 'duplicates', 'leftovers'];
 
 // Windows has no package cache to clean.
 export const AREAS = IS_WINDOWS
   ? ALL_AREAS.filter((a) => a.key !== 'packages').map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label }))
-  : ALL_AREAS;
+  : IS_LINUX
+    ? ALL_AREAS.filter((a) => a.key !== 'iphone')
+    : ALL_AREAS;
 
 const projectsIn = (l: Item[]) => new Set(l.map((i) => i.parent)).size;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -49,6 +63,9 @@ export const GROUPS: Record<string, Group> = {
   packages: { label: 'Old packages', icon: 'pkg', area: 'packages', note: (l) => l[0].meta ?? 'Old package versions' },
   docker_volumes: { label: 'Docker volumes', icon: 'db', area: 'docker', note: (l) => `${plural(l.length, 'volume')} not attached · may hold database data` },
   active_projects: { label: 'Active project folders', icon: 'folder', area: 'projects', note: (l) => `${plural(l.length, 'folder')} in ${plural(projectsIn(l), 'project')} · changed in the last 14 days` },
+  leftovers: { label: 'Leftovers of removed apps', icon: 'ghost', area: 'leftovers', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
+  iphone_backups: { label: 'iPhone backups', icon: 'phone', area: 'iphone', note: (l) => `${plural(l.length, 'backup')} · ${l.map((i) => i.name).filter((n, k, a) => a.indexOf(n) === k).join(', ')}` },
+  dup_copy: { label: 'Duplicate copies', icon: 'copy', area: 'duplicates', note: (l) => plural(l.length, 'copy') },
   app_caches: { label: 'App caches', icon: 'globe', area: 'app_caches', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
 };
 

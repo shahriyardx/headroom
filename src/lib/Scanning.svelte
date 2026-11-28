@@ -5,11 +5,10 @@
   import Icon from './Icon.svelte';
   import { app, scan } from './store.svelte';
   import { bytes, tilde } from './format';
-  import { IS_WINDOWS } from './groups';
 
   // One ring per scanner, inner to outer. Logs, Trash and Packages share a ring.
   const RINGS = [
-    { key: 'system', label: IS_WINDOWS ? 'Crash dumps, Recycle Bin' : 'Logs, Trash, Packages', icon: 'log', areas: ['logs', 'trash', 'packages'] },
+    { key: 'system', label: 'System and app leftovers', icon: 'log', areas: ['logs', 'trash', 'packages', 'iphone', 'leftovers'] },
     { key: 'toolchains', label: 'Toolchains', icon: 'wrench', areas: ['toolchains'] },
     { key: 'app_caches', label: 'App caches', icon: 'globe', areas: ['app_caches'] },
     { key: 'projects', label: 'Projects', icon: 'folder', areas: ['projects'] },

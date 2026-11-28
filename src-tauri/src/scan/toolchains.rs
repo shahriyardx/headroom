@@ -2,7 +2,9 @@ use crate::model::{Action, Item, Reason, Risk};
 use crate::util::{dir_size, on_path};
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 const MIN: u64 = 1_000_000;

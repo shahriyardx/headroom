@@ -1,6 +1,7 @@
 pub mod clean;
 pub mod apps;
 pub mod config;
+pub mod diskmap;
 pub mod model;
 pub mod rules;
 pub mod scan;
@@ -17,6 +18,8 @@ use tauri::{AppHandle, Emitter, State};
 #[derive(Default)]
 struct AppState {
     items: Mutex<Vec<Item>>,
+    /// The disk map, measured when the Disk map page opens.
+    map: Mutex<Option<diskmap::Map>>,
 }
 
 #[tauri::command]
@@ -57,6 +60,53 @@ async fn clean(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> 
     .map_err(|e| e.to_string())
 }
 
+/// Measure the home folder for the disk map. Sends `map-progress` (files seen).
+#[tauri::command]
+async fn map_build(app: AppHandle, state: State<'_, AppState>) -> Result<diskmap::Node, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let home = util::home();
+    util::FILES.store(0, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    let ticker = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let _ = app.emit("map-progress", util::FILES.load(Ordering::Relaxed));
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        })
+    };
+    let map = tauri::async_runtime::spawn_blocking(move || diskmap::Map::build(&home)).await.map_err(|e| e.to_string());
+    stop.store(true, Ordering::Relaxed);
+    let _ = ticker.join();
+    let map = map?;
+    let root = map.root().ok_or("Could not measure your home folder")?;
+    *state.map.lock().unwrap() = Some(map);
+    Ok(root)
+}
+
+#[tauri::command]
+fn map_list(state: State<'_, AppState>, path: String) -> Result<Vec<diskmap::Node>, String> {
+    let map = state.map.lock().unwrap();
+    map.as_ref().ok_or("The disk map is not measured yet")?.list(Path::new(&path), std::time::SystemTime::now())
+}
+
+/// Move a file or folder from the disk map to the Trash (same checks as cleaning).
+#[tauri::command]
+fn map_trash(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let home = util::home();
+    let p = Path::new(&path);
+    clean::guard(p, &home)?;
+    let mut guard = state.map.lock().unwrap();
+    let map = guard.as_mut().ok_or("The disk map is not measured yet")?;
+    let parent = p.parent().ok_or("No parent folder")?;
+    let node = map.list(parent, std::time::SystemTime::now())?.into_iter().find(|n| n.path == path).ok_or("It is gone already")?;
+    trash::delete(p).map_err(|e| e.to_string())?;
+    map.forget(p, node.size, node.files);
+    Ok(())
+}
+
 #[tauri::command]
 fn ignore_project(path: String) -> Result<(), String> {
     let home = util::home();
@@ -68,7 +118,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

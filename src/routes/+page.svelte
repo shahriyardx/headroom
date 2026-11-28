@@ -8,6 +8,7 @@
   import Overview from '$lib/Overview.svelte';
   import AreaList from '$lib/AreaList.svelte';
   import AppList from '$lib/AppList.svelte';
+  import DiskMap from '$lib/DiskMap.svelte';
   import Confirm from '$lib/Confirm.svelte';
   import Scanning from '$lib/Scanning.svelte';
   import ActivityBar from '$lib/ActivityBar.svelte';
@@ -51,6 +52,8 @@
           <Scanning />
         {:else if app.view === 'overview'}
           <Overview />
+        {:else if app.view === 'diskmap'}
+          <DiskMap />
         {:else if app.view === 'apps'}
           <AppList />
         {:else}

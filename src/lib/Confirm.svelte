@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { GROUPS, TRASH } from './groups';
+  import { GROUPS, TO_TRASH, TRASH } from './groups';
   import { app, clean, leaves, sizeOf } from './store.svelte';
   import { bytes } from './format';
 
@@ -27,7 +27,7 @@
     chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
   );
   const steam = $derived(chosen.some((l) => l.group === 'app_part' && parents.get(l.parent ?? '')?.kind === 'steam'));
-  const toTrash = $derived(chosen.some((l) => l.area === 'large_files'));
+  const toTrash = $derived(chosen.some((l) => TO_TRASH.includes(l.area)));
   const risky = $derived(chosen.some((l) => l.risk !== 'safe'));
 </script>
 
@@ -50,7 +50,7 @@
     </ul>
     {#if needsRoot}<div class="hint"><Icon name="lock" />This needs your password. You will see one prompt.</div>{/if}
     {#if steam}<div class="hint"><Icon name="alert" />Steam opens and asks you to confirm each game.</div>{/if}
-    {#if toTrash}<div class="hint"><Icon name="trash" />Large files go to the {TRASH}. Empty the {TRASH} to free the space.</div>{/if}
+    {#if toTrash}<div class="hint"><Icon name="trash" />Files go to the {TRASH}, so you can get them back. Empty the {TRASH} to free the space.</div>{/if}
     <div class="ft">
       <button class="btn" onclick={() => (app.confirm = null)}>Cancel</button>
       <button class="btn pri" onclick={() => clean(ids)}>{onlyApps ? 'Uninstall' : `Clean ${bytes(total)}`}</button>
