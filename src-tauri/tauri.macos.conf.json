@@ -10,6 +10,7 @@
         "minHeight": 600,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
+        "theme": "Dark",
         "transparent": true,
         "trafficLightPosition": { "x": 20, "y": 22 },
         "windowEffects": { "effects": ["sidebar"], "state": "active" }
