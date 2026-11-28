@@ -39,6 +39,26 @@ async fn scan(app: AppHandle, state: State<'_, AppState>) -> Result<ScanResult, 
 }
 
 /// Rescan Docker alone and swap its items into the stored scan.
+/// Whether the app can read protected folders without asking. Only macOS gates this
+/// (Full Disk Access); the check itself never shows a prompt.
+#[tauri::command]
+fn full_disk_access() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // ~/Library/Safari always exists and is readable only with Full Disk Access.
+        !matches!(std::fs::read_dir(util::home().join("Library/Safari")), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Opens the Full Disk Access page of System Settings.
+#[tauri::command]
+fn open_full_disk_access() {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").spawn();
+}
+
 #[tauri::command]
 async fn rescan_docker(state: State<'_, AppState>) -> Result<Vec<Item>, String> {
     let found = tauri::async_runtime::spawn_blocking(scan::rescan_docker).await.map_err(|e| e.to_string())??;
@@ -154,7 +174,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, after_clean, home_and_os, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
+        .invoke_handler(tauri::generate_handler![full_disk_access, open_full_disk_access, scan, rescan_docker, after_clean, home_and_os, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

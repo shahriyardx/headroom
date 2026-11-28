@@ -3,7 +3,7 @@
   import '@fontsource-variable/geist-mono';
   import '../app.css';
   import { onMount } from 'svelte';
-  import { app, scan } from '$lib/store.svelte';
+  import { app, start } from '$lib/store.svelte';
   import Sidebar from '$lib/Sidebar.svelte';
   import Overview from '$lib/Overview.svelte';
   import AreaList from '$lib/AreaList.svelte';
@@ -12,6 +12,7 @@
   import Startup from '$lib/Startup.svelte';
   import Confirm from '$lib/Confirm.svelte';
   import Scanning from '$lib/Scanning.svelte';
+  import Access from '$lib/Access.svelte';
   import ActivityBar from '$lib/ActivityBar.svelte';
   import { busy } from '$lib/store.svelte';
   import { AREAS } from '$lib/groups';
@@ -37,7 +38,7 @@
   }
 
   onMount(() => {
-    scan();
+    start();
     watchUpdates();
   });
 </script>
@@ -51,7 +52,9 @@
          which shows as glitter. Motion comes from the sidebar highlight instead. -->
     {#key key}
       <div class="view">
-        {#if scanningView}
+        {#if app.access === 'needed' && !app.result}
+          <Access />
+        {:else if scanningView}
           <Scanning />
         {:else if app.view === 'overview'}
           <Overview />

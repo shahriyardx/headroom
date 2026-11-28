@@ -28,6 +28,8 @@ export const app = $state({
   confirm: null as string[] | null,
   last: null as CleanResult | null,
   error: '',
+  /** Full Disk Access (macOS): 'needed' shows the one-time setup screen instead of scanning. */
+  access: 'checking' as 'checking' | 'ok' | 'needed' | 'skipped',
   /** Area being rescanned on its own (Docker). */
   refreshing: '',
 });
@@ -61,6 +63,30 @@ export function toggle(ids: string[]) {
 
 export function clear(ids: string[]) {
   for (const id of ids) app.selected.delete(id);
+}
+
+let poll: ReturnType<typeof setInterval> | undefined;
+
+/** First scan. Without Full Disk Access macOS asks once per protected folder, so ask for it once instead. */
+export async function start() {
+  if (await invoke<boolean>('full_disk_access')) {
+    app.access = 'ok';
+    return scan();
+  }
+  app.access = 'needed';
+  poll = setInterval(async () => {
+    if (!(await invoke<boolean>('full_disk_access'))) return;
+    clearInterval(poll);
+    app.access = 'ok';
+    scan();
+  }, 1500);
+}
+
+/** Scan anyway; macOS will ask folder by folder. */
+export function skipAccess() {
+  clearInterval(poll);
+  app.access = 'skipped';
+  scan();
 }
 
 export async function scan(quiet = false) {
