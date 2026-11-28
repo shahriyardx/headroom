@@ -94,14 +94,16 @@ export async function rescanDocker() {
   if (!r || busy()) return;
   app.refreshing = 'docker';
   const stale = r.items.filter((i) => i.area === 'docker').flatMap(leafIds);
-  r.errors = r.errors.filter((e) => e.area !== 'docker');
+  // The old error stays up while scanning, so the page never flashes "tidy" in between.
+  const others = () => r.errors.filter((e) => e.area !== 'docker');
   try {
     const found = await invoke<Item[]>('rescan_docker');
     r.items = [...r.items.filter((i) => i.area !== 'docker'), ...found];
+    r.errors = others();
     for (const id of stale) app.selected.delete(id);
     for (const i of found) for (const l of i.children.length ? i.children : [i]) if (l.selected) app.selected.add(l.id);
   } catch (e) {
-    r.errors.push({ area: 'docker', message: String(e) });
+    r.errors = [...others(), { area: 'docker', message: String(e) }];
   } finally {
     app.refreshing = '';
   }
