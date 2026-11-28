@@ -358,3 +358,4 @@ html.mac .btn { border-radius: 6px; height: 26px; border-color: rgba(255,255,255
 html.mac .btn.pri { background: #e8e8ed; border-color: transparent; color: #1c1c1e; }
 html.mac .btn.quiet { background: none; box-shadow: none; }
 html.mac .card { border-radius: 8px; }
+html.mac .row:hover, html.mac .tr:hover, html.mac .tr.open, html.mac .show-all:hover { background: rgba(255,255,255,.04); }
