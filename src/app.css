@@ -226,7 +226,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .rbar .v { background: var(--review); }
 .rbar .c { background: var(--careful); }
 .a .rbar { margin: 9px 0 0 26px; }
-.a.live { background: var(--side); }
+.a.live { background: rgba(255,255,255,.04); }
 .a.live .ic, .a.live .nm { color: var(--fg); }
 .a.live .rbar::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--fg-3), transparent); animation: glide 1.3s var(--ease) infinite; }
 @keyframes glide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
