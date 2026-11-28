@@ -36,12 +36,19 @@ Download Sift from the [releases page](../../releases/latest).
 
 ### Linux
 
-- Most distributions: download the `.AppImage`, then run:
-  ```bash
-  chmod +x Sift_*.AppImage
-  ./Sift_*.AppImage
-  ```
-- Debian and Ubuntu: download the `.deb`, then run `sudo apt install ./Sift_*.deb`
+Run this in a terminal. It installs Sift for your user and adds it to your app launcher; run it again to update:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shahriyardx/sift-cleaner/main/get.sh | sh
+```
+
+Or install a package from the releases page:
+
+- Debian and Ubuntu: `sudo apt install ./Sift_*.deb`
+- Fedora: `sudo dnf install ./Sift-*.rpm`
+- Any distribution: the `.AppImage` (`chmod +x`, then run it)
+
+Works on Ubuntu 22.04, Debian 12, Fedora 36 and newer.
 
 Sift is not code-signed yet, so Windows and macOS warn the first time you open it.
 
