@@ -24,13 +24,15 @@ for tool in curl sha256sum; do
   command -v "$tool" >/dev/null || fail "Please install $tool first."
 done
 
-# The newest release's AppImage and its checksum file.
-api=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest") || fail "Could not reach GitHub."
-asset() { printf '%s' "$api" | grep -o "\"browser_download_url\": *\"[^\"]*$1\"" | head -1 | sed 's/.*"\(https[^"]*\)"$/\1/'; }
-url=$(asset '_amd64\.AppImage')
-sums=$(asset 'SHA256SUMS-linux\.txt')
-[ -n "$url" ] && [ -n "$sums" ] || fail "No Linux download found in the latest release."
-name=${url##*/}
+# The newest version: github.com/.../releases/latest redirects to .../tag/vX.Y.Z.
+# (No API call, so there is no rate limit.)
+tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || fail "Could not reach GitHub."
+ver=${tag##*/v}
+case "$ver" in *[!0-9.]*|"") fail "Could not find the latest Sift version." ;; esac
+base="https://github.com/$REPO/releases/download/v$ver"
+name="Sift_${ver}_amd64.AppImage"
+url="$base/$name"
+sums="$base/SHA256SUMS-linux.txt"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
