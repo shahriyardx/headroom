@@ -1,6 +1,7 @@
 //! Duplicates: files of 1 MB or more with exactly the same content.
 //! Files are grouped by size, then by a hash of their first and last 64 KB,
-//! then by a hash of their whole content. Hard links to one file are not copies.
+//! then by a hash of their whole content, and finally compared byte by byte.
+//! Hard links to one file are not copies.
 
 use crate::model::{Action, Item, Reason, Risk};
 use crate::util::{ago, days_since};
@@ -40,6 +41,35 @@ fn full(p: &PathBuf) -> Option<u64> {
         }
         h.write(&buf[..n]);
     }
+}
+
+/// Whether two files have exactly the same bytes. The hashes above only pick
+/// which files to compare: they are fast, not proof (they can be made to collide).
+fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (File::open(a), File::open(b)) else { return false };
+    let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    loop {
+        let Ok(na) = fa.read(&mut ba) else { return false };
+        if na == 0 {
+            return fb.read(&mut bb).map(|n| n == 0).unwrap_or(false);
+        }
+        if fb.read_exact(&mut bb[..na]).is_err() || ba[..na] != bb[..na] {
+            return false;
+        }
+    }
+}
+
+/// Split candidates into groups of 2+ files with identical bytes.
+fn split_exact(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
+    let mut classes: Vec<Vec<PathBuf>> = vec![];
+    for p in paths {
+        match classes.iter_mut().find(|c| same(&c[0], &p)) {
+            Some(c) => c.push(p),
+            None => classes.push(vec![p]),
+        }
+    }
+    classes.retain(|c| c.len() > 1);
+    classes
 }
 
 /// Split `paths` into groups of 2+ that share `key`.
@@ -91,7 +121,9 @@ pub fn find(files: Vec<(PathBuf, u64)>, now: SystemTime) -> Vec<Item> {
         }
         for g in regroup(paths, |p| edges(p, size)) {
             for g in regroup(g, full) {
-                groups.push((size, g));
+                for g in split_exact(g) {
+                    groups.push((size, g));
+                }
             }
         }
     }
@@ -155,6 +187,23 @@ mod tests {
         assert!(copies.contains(&"two.mov".to_string()));
         assert!(!copies.contains(&"near.mov".to_string()));
         assert!(g.children.iter().all(|c| !c.selected && matches!(c.action, Action::TrashFile(_))));
+    }
+
+    #[test]
+    fn same_compares_every_byte() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b, c) = (t.path().join("a"), t.path().join("b"), t.path().join("c"));
+        let mut data = vec![5u8; 3_000_000];
+        fs::write(&a, &data).unwrap();
+        fs::write(&b, &data).unwrap();
+        data[2_999_999] = 6;
+        fs::write(&c, &data).unwrap();
+        assert!(same(&a, &b));
+        assert!(!same(&a, &c));
+        assert!(!same(&a, &t.path().join("missing")));
+        // Groups that only share a hash are split by real content.
+        let groups = split_exact(vec![a.clone(), c.clone(), b.clone()]);
+        assert_eq!(groups, vec![vec![a, b]]);
     }
 
     #[test]
