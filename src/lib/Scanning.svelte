@@ -74,12 +74,7 @@
     });
   });
 
-  // Hold the finished screen briefly, then show the results.
-  $effect(() => {
-    if (!finished) return;
-    const t = setTimeout(() => (app.reveal = false), 1800);
-    return () => clearTimeout(t);
-  });
+  // The finished screen stays until the user opens the results.
 
   const gb = (n: number) => (n / 1e9).toFixed(1);
   const w = (part: number, whole: number) => `${whole ? (part / whole) * 100 : 0}%`;
@@ -126,6 +121,7 @@
           <div class="sub">{app.files.toLocaleString()} files</div>
         </div>
       </div>
+      {#if finished}<button class="btn pri see" onclick={() => (app.reveal = false)}>View results<Icon name="arrow" /></button>{/if}
       <div class="ticker">
         {#if finished}Done in {secs.toFixed(1)} s · {app.files.toLocaleString()} files checked
         {:else if app.path}<b>scanning</b> {short(app.path)}{/if}
@@ -171,6 +167,5 @@
       <span><em style:background="var(--review)"></em>Needs a look</span>
       <span><em style:background="var(--careful)"></em>Careful</span>
     </div>
-    {#if finished}<div class="r"><button class="btn pri reveal-btn" onclick={() => (app.reveal = false)}>See results</button></div>{/if}
   </div>
 {/if}
