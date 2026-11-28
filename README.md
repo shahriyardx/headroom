@@ -20,7 +20,9 @@ It also uninstalls apps together with the cache and settings they leave behind.
 
 Get the latest version from the [releases page](../../releases/latest).
 
-On Linux, use the AppImage on most distributions, or the `.deb` on Debian and Ubuntu. macOS and Windows versions are coming.
+- Linux: the AppImage on most distributions, or the `.deb` on Debian and Ubuntu
+- macOS: the `.dmg`, then drag Sift to Applications
+- Windows: the setup `.exe`
 
 ## Contributing
 
