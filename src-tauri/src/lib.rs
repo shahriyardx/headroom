@@ -118,6 +118,13 @@ async fn startup_set(id: String, on: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || startup::set(&util::home(), &id, on)).await.map_err(|e| e.to_string())?
 }
 
+/// How this copy of Sift updates: "app" (in-app updater) or "manual" (a
+/// Linux .deb/.rpm or unpacked install: the package manager or get.sh does it).
+#[tauri::command]
+fn update_mode() -> &'static str {
+    if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() { "manual" } else { "app" }
+}
+
 #[tauri::command]
 fn ignore_project(path: String) -> Result<(), String> {
     let home = util::home();
@@ -128,8 +135,10 @@ fn ignore_project(path: String) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

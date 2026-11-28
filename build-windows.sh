@@ -8,6 +8,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+# Update files are signed with Sift's updater key (not code signing). Keep it
+# private and backed up: without it, installed copies can never update again.
+key="${SIFT_UPDATER_KEY:-$HOME/.config/sift-release/updater.key}"
+[ -f "$key" ] || { echo "Missing the updater key at $key (see CONTRIBUTING.md)"; exit 1; }
+export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 
 for tool in cargo-xwin makensis lld-link llvm-rc clang; do
   command -v "$tool" >/dev/null || { echo "Missing $tool (see the comment at the top of this script)"; exit 1; }
@@ -66,6 +71,6 @@ bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundle
 
 out=dist/release
 mkdir -p "$out"
-cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$ver"_*-setup.exe "$out/"
+cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$ver"_*-setup.exe* "$out/"
 (cd "$out" && sha256sum ./*_"$ver"_*-setup.exe > SHA256SUMS-windows.txt)
 ls -lh "$out"/*_"$ver"_*-setup.exe

@@ -15,6 +15,7 @@
   import ActivityBar from '$lib/ActivityBar.svelte';
   import { busy } from '$lib/store.svelte';
   import { AREAS } from '$lib/groups';
+  import { watchUpdates } from '$lib/update.svelte';
 
   const scanningView = $derived((app.scanning && !app.quiet) || app.reveal || !app.result);
   const key = $derived(scanningView ? 'scan' : app.view);
@@ -37,6 +38,7 @@
 
   onMount(() => {
     scan();
+    watchUpdates();
   });
 </script>
 

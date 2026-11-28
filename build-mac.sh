@@ -4,10 +4,15 @@
 #
 # Needs: Xcode Command Line Tools, Rust (rustup) and Bun.
 # Usage:  ./build-mac.sh            build only
-#         ./build-mac.sh --upload   build, then attach the .dmg to the GitHub release of this version (needs gh)
+#         ./build-mac.sh --upload   build, then publish the Mac files with ./publish.sh (needs gh)
 set -euo pipefail
 cd "$(dirname "$0")"
 ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+# Update files are signed with Sift's updater key (not code signing). Keep it
+# private and backed up: without it, installed copies can never update again.
+key="${SIFT_UPDATER_KEY:-$HOME/.config/sift-release/updater.key}"
+[ -f "$key" ] || { echo "Missing the updater key at $key (see CONTRIBUTING.md)"; exit 1; }
+export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 
 xcode-select -p >/dev/null 2>&1 || { echo "Install the Xcode Command Line Tools first: xcode-select --install"; exit 1; }
 command -v rustup >/dev/null || { echo "Install Rust first: https://rustup.rs"; exit 1; }
@@ -21,10 +26,13 @@ dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*_"$ver"_*.d
 out=dist/release
 mkdir -p "$out"
 cp "$dmg" "$out/"
+# The updater downloads the app as a .tar.gz (one universal file for both Mac kinds).
+app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Sift.app.tar.gz
+cp "$app" "$out/Sift_${ver}_universal.app.tar.gz"
+cp "$app.sig" "$out/Sift_${ver}_universal.app.tar.gz.sig"
 (cd "$out" && shasum -a 256 ./*_"$ver"_*.dmg > SHA256SUMS-macos.txt)
 echo "Built: $out/$(basename "$dmg")"
 
 if [ "${1:-}" = "--upload" ]; then
-  gh release upload "v$ver" "$out/$(basename "$dmg")" "$out/SHA256SUMS-macos.txt" --clobber
-  echo "Uploaded to release v$ver"
+  ./publish.sh
 fi

@@ -3,6 +3,8 @@
   import { AREAS, OWN_PAGE } from './groups';
   import { app, inArea, selectedLeaves, sizeOf } from './store.svelte';
   import { startup } from './startup.svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { installUpdate, update } from './update.svelte';
 
   const live = $derived(app.scanning && !app.quiet);
   const areaSize = (key: string) => (live ? app.areas[key]?.size : app.result ? sizeOf(inArea(key)) : undefined);
@@ -16,6 +18,7 @@
   let buttons: HTMLButtonElement[] = $state([]);
   let pill = $state({ y: 0, h: 0, ready: false });
   $effect(() => {
+    void update.version; // the update button moves the items down
     const el = buttons[AREAS.findIndex((a) => a.key === app.view)];
     if (el) pill = { y: el.offsetTop, h: el.offsetHeight, ready: pill.ready || el.offsetHeight > 0 };
   });
@@ -29,6 +32,18 @@
 <aside class="side">
   <i class="nav-pill" class:ready={pill.ready} style:transform="translateY({pill.y}px)" style:height="{pill.h}px"></i>
   <div class="brand"><div class="mark"><i></i></div>Sift</div>
+  {#if update.version}
+    <div class="upd">
+      {#if update.mode === 'manual'}
+        <button onclick={() => openUrl('https://github.com/shahriyardx/sift-cleaner/releases/latest')}><Icon name="arrow" />Sift {update.version} is out</button>
+      {:else if update.busy}
+        <span class="upd-busy">Updating… {update.pct}%</span><i class="upd-bar" style:width="{update.pct}%"></i>
+      {:else}
+        <button onclick={installUpdate}><Icon name="refresh" />Update to {update.version}</button>
+      {/if}
+      {#if update.error}<span class="upd-err" title={update.error}>Update failed. Try again later.</span>{/if}
+    </div>
+  {/if}
   {#each AREAS as a, i (a.key)}
     {#if a.section && a.section !== AREAS[i - 1]?.section}<div class="grp">{a.section}</div>{/if}
     <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} disabled={locked} onclick={() => { app.view = a.key; app.open = null; app.reveal = false; }}>

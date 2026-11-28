@@ -41,16 +41,23 @@ curl -fL --progress-bar "$url" -o "$tmp/$name"
 curl -fsSL "$sums" -o "$tmp/sums"
 (cd "$tmp" && grep " \./$name\$" sums | sha256sum -c --quiet -) || fail "The download does not match its checksum. Nothing was installed."
 
-# Unpack once: runs without FUSE (missing on many distributions) and starts faster.
+# Keep the AppImage itself: Sift's in-app updater replaces this file.
 chmod +x "$tmp/$name"
-(cd "$tmp" && "./$name" --appimage-extract >/dev/null)
-rm -rf "$APP"
-mkdir -p "$(dirname "$APP")" "$(dirname "$BIN")" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
-mv "$tmp/squashfs-root" "$APP"
+mkdir -p "$APP" "$(dirname "$BIN")" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
+rm -rf "$APP/usr" "$APP/AppRun" "$APP/squashfs-root" # layout of older installs
+mv -f "$tmp/$name" "$APP/Sift.AppImage"
+(cd "$tmp" && "$APP/Sift.AppImage" --appimage-extract Sift.png >/dev/null 2>&1 && cp "$tmp/squashfs-root/Sift.png" "$ICON") || true
 
-printf '#!/bin/sh\nexec "%s/AppRun" "$@"\n' "$APP" > "$BIN"
+# Without FUSE (missing on many distributions) the AppImage unpacks itself to run.
+cat > "$BIN" <<'RUN'
+#!/bin/sh
+img="$HOME/.local/share/sift-app/Sift.AppImage"
+for lib in /usr/lib/libfuse.so.2 /usr/lib64/libfuse.so.2 /usr/lib/x86_64-linux-gnu/libfuse.so.2 /lib/x86_64-linux-gnu/libfuse.so.2; do
+  [ -e "$lib" ] && [ -e /dev/fuse ] && exec "$img" "$@"
+done
+exec "$img" --appimage-extract-and-run "$@"
+RUN
 chmod +x "$BIN"
-cp -L "$APP/.DirIcon" "$ICON" 2>/dev/null || true
 cat > "$DESKTOP" <<DESKTOP
 [Desktop Entry]
 Name=Sift

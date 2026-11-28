@@ -9,6 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
 image=sift-build:jammy
+# Update files are signed with Sift's updater key (not code signing). Keep it
+# private and backed up: without it, installed copies can never update again.
+key="${SIFT_UPDATER_KEY:-$HOME/.config/sift-release/updater.key}"
+[ -f "$key" ] || { echo "Missing the updater key at $key (see CONTRIBUTING.md)"; exit 1; }
+export TAURI_SIGNING_PRIVATE_KEY="$(cat "$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 
 docker build -q -t "$image" - <<'DOCKERFILE' >/dev/null
 FROM ubuntu:22.04
@@ -28,13 +33,15 @@ docker run --rm \
   -v sift-cargo:/root/.cargo/registry \
   -v sift-target:/target -e CARGO_TARGET_DIR=/target \
   -e APPIMAGE_EXTRACT_AND_RUN=1 -e NO_STRIP=true \
+  -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e VER="$ver" \
   "$image" bash -euc '
     bun install --frozen-lockfile
     bun run tauri build --bundles appimage,deb,rpm
     out=dist/release
     mkdir -p "$out"
-    cp /target/release/bundle/appimage/*_"$VER"_*.AppImage /target/release/bundle/deb/*_"$VER"_*.deb /target/release/bundle/rpm/*-"$VER"-*.rpm "$out/"
+    cp /target/release/bundle/appimage/*_"$VER"_*.AppImage /target/release/bundle/appimage/*_"$VER"_*.AppImage.sig \
+       /target/release/bundle/deb/*_"$VER"_*.deb /target/release/bundle/rpm/*-"$VER"-*.rpm "$out/"
     (cd "$out" && sha256sum ./*_"$VER"_*.AppImage ./*_"$VER"_*.deb ./*-"$VER"-*.rpm > SHA256SUMS-linux.txt)
     chown -R "$HOST_UID:$HOST_GID" "$out" node_modules build .svelte-kit 2>/dev/null || true
   '
