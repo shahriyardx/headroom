@@ -38,7 +38,7 @@
   ];
 </script>
 
-<div class="top">
+<div class="top" data-tauri-drag-region>
   <h2>Overview</h2>
   <div class="r">
     {cleaning() ? 'Cleaning…' : app.scanning ? 'Updating…' : `Scanned at ${app.scannedAt}`}

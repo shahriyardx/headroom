@@ -65,7 +65,7 @@
   const short = (p: string | null) => (p ?? '').replace(app.result!.home, '~');
 </script>
 
-<div class="top">
+<div class="top" data-tauri-drag-region>
   <h2><span class="crumb">Apps /</span> Uninstaller</h2>
   <div class="r">{items.length} apps{#if app.result?.os !== 'macos'} · {counts.packages} packages, {counts.web} web apps, {counts.appimage} AppImages{/if}</div>
 </div>

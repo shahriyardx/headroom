@@ -339,3 +339,23 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .part .p { font-family: var(--mono); font-size: 11.5px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .part .z { font-family: var(--mono); font-size: 12px; text-align: right; }
 .seg.hidden { display: none; }
+
+/* macOS draft: translucent sidebar under overlay traffic lights, system font, Finder-style selection. */
+html.mac { --sans: -apple-system, 'SF Pro Text', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, monospace; --accent: #0a84ff; }
+html.mac, html.mac body { background: transparent; }
+html.mac body { font-size: 13px; letter-spacing: -.003em; }
+html.mac .side { background: transparent; border-right: 1px solid rgba(255,255,255,.07); padding-top: 52px; }
+html.mac .brand { display: none; }
+html.mac .grp { text-transform: none; font-size: 11px; font-weight: 600; color: rgba(255,255,255,.4); padding-left: 10px; }
+html.mac .item { border-radius: 7px; padding: 5px 10px; }
+html.mac .nav-pill { background: var(--accent); border-radius: 7px; }
+html.mac .item .ic { color: var(--accent); }
+html.mac .item.on, html.mac .item.on .ic, html.mac .item.on .sz { color: #fff; }
+html.mac .item:not(.on):hover { background: rgba(255,255,255,.06); }
+html.mac .disk { background: rgba(0,0,0,.18); border-color: rgba(255,255,255,.08); border-radius: 10px; }
+html.mac .top { height: 52px; background: rgba(12,12,14,.6); backdrop-filter: blur(20px); }
+html.mac .btn { border-radius: 6px; height: 28px; border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.06); }
+html.mac .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+html.mac .btn.quiet { background: none; }
+html.mac .card, html.mac .disk { border-radius: 10px; }
+html.mac .view { background: #1c1c1e; }
