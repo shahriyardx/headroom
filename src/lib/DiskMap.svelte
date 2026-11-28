@@ -30,7 +30,12 @@
     const other: MapNode = { name: `${rest.length} smaller ${rest.length === 1 ? 'item' : 'items'}`, path: '', size: rest.reduce((s, n) => s + n.size, 0), files: rest.reduce((s, n) => s + n.files, 0), dir: false, days: 0 };
     return [...big, other];
   });
-  const rects = $derived(squarify(shown.map((n) => n.size), w, h));
+  // Every block gets at least 5% of the area, so one huge folder never squeezes
+  // the others into unreadable slivers. Labels keep the real sizes.
+  const rects = $derived.by(() => {
+    const sum = shown.reduce((s, n) => s + n.size, 0);
+    return squarify(shown.map((n) => Math.max(n.size, sum * 0.05)), w, h);
+  });
   const total = $derived(map.current?.size ?? 0);
   const sel = $derived(map.nodes.find((n) => n.path === map.selected) ?? null);
 
