@@ -144,6 +144,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .exp { background: var(--side); border-bottom: 1px solid var(--line); padding: 0 24px 16px 58px; }
 .card { border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); overflow: hidden; }
 .fold { display: grid; grid-template-columns: 16px 130px 1fr 72px; gap: 12px; align-items: center; height: 38px; padding: 0 29px 0 14px; border-bottom: 1px solid var(--line); }
+.fold.wide { grid-template-columns: 16px minmax(0, 1fr) 200px 72px; }
 .fold .cb { width: 14px; height: 14px; }
 .fold .n { font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold .d { color: var(--fg-3); font-size: 12px; }
@@ -415,3 +416,16 @@ html.mac .card { border-radius: 8px; }
 .panel .acts { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 .panel .acts .btn { white-space: nowrap; }
 .panel .acts .btn.warn { border-color: var(--careful); color: var(--careful); }
+
+/* ---- Startup ---- */
+.st .thead, .st .tr { grid-template-columns: 30px minmax(0, 1fr) 150px 44px; }
+.st .thead .rt { text-align: right; }
+.st-note { display: flex; gap: 9px; align-items: center; margin: 14px 20px 10px; padding: 10px 12px; border-radius: 8px; background: var(--raise); color: var(--fg-2); font-size: 12.5px; }
+.st-note .ic { width: 14px; height: 14px; color: var(--fg-3); flex: none; }
+.st .notice { margin: 0 20px 10px; }
+.st .tag { justify-self: start; font-size: 10.5px; color: var(--fg-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.st .tr.off .nm, .st .tr.off .pth { color: var(--fg-3); }
+.tog { width: 32px; height: 18px; border-radius: 9px; background: var(--line-2); position: relative; justify-self: end; border: 0; padding: 0; transition: background .15s; }
+.tog::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--fg-2); top: 2px; left: 2px; transition: left .15s var(--ease); }
+.tog.on { background: var(--safe); }
+.tog.on::after { left: 16px; background: #fff; }

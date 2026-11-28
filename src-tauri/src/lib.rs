@@ -5,6 +5,7 @@ pub mod diskmap;
 pub mod model;
 pub mod rules;
 pub mod scan;
+pub mod startup;
 pub mod util;
 #[cfg(windows)]
 pub mod win;
@@ -108,6 +109,16 @@ fn map_trash(state: State<'_, AppState>, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn startup_list() -> Result<Vec<startup::Entry>, String> {
+    tauri::async_runtime::spawn_blocking(|| startup::list(&util::home())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn startup_set(id: String, on: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || startup::set(&util::home(), &id, on)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn ignore_project(path: String) -> Result<(), String> {
     let home = util::home();
     config::add_ignored(&config::path(&home), Path::new(&path)).map_err(|e| e.to_string())
@@ -118,7 +129,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -88,7 +88,7 @@
         <div class="card">
           {#each it.children as c, ci (c.id)}
             {@const cs = jobState([c.id])}
-            <div class="fold">
+            <div class="fold" class:wide={dupes}>
               {#if cs}<StateIcon state={cs} />{:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={busy()} onclick={() => toggle([c.id])}></button>{/if}
               <span class="n">{dupes ? tilde(c.name) : c.name}</span><span class="d">{dupes && ci === 0 ? 'oldest · ' : ''}{c.meta}</span><span class="z num">{bytes(c.size)}</span>
             </div>

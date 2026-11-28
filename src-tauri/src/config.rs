@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     #[serde(default)]
     pub ignored_projects: Vec<PathBuf>,
+    /// macOS login items Sift switched off: (name, app path), to switch them on again.
+    #[serde(default)]
+    pub disabled_login_items: Vec<(String, String)>,
 }
 
 pub fn path(home: &Path) -> PathBuf {
@@ -23,15 +26,19 @@ pub fn load(file: &Path) -> Config {
         .unwrap_or_default()
 }
 
+pub fn save(file: &Path, c: &Config) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(file, serde_json::to_string_pretty(c).expect("config serializes"))
+}
+
 pub fn add_ignored(file: &Path, project: &Path) -> std::io::Result<()> {
     let mut c = load(file);
     if !c.ignored_projects.iter().any(|p| p == project) {
         c.ignored_projects.push(project.to_path_buf());
     }
-    if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(file, serde_json::to_string_pretty(&c).expect("config serializes"))
+    save(file, &c)
 }
 
 #[cfg(test)]

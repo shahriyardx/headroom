@@ -23,6 +23,7 @@ const ALL_AREAS = [
   { key: 'iphone', label: 'iPhone backups', icon: 'phone', section: 'System' },
   { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'Apps' },
   { key: 'leftovers', label: 'Leftovers', icon: 'ghost', section: 'Apps' },
+  { key: 'startup', label: 'Startup', icon: 'power', section: 'Apps' },
   { key: 'large_files', label: 'Large files', icon: 'file', section: 'Files' },
   { key: 'duplicates', label: 'Duplicates', icon: 'copy', section: 'Files' },
   { key: 'diskmap', label: 'Disk map', icon: 'map', section: 'Files' },

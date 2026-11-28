@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import { AREAS, OWN_PAGE } from './groups';
   import { app, inArea, selectedLeaves, sizeOf } from './store.svelte';
+  import { startup } from './startup.svelte';
 
   const live = $derived(app.scanning && !app.quiet);
   const areaSize = (key: string) => (live ? app.areas[key]?.size : app.result ? sizeOf(inArea(key)) : undefined);
@@ -34,6 +35,8 @@
       <Icon name={a.icon} />{a.label}
       {#if a.key === 'apps'}
         <span class="sz" class:hide={!app.result || live}>{appCount}</span>
+      {:else if a.key === 'startup'}
+        <span class="sz" class:hide={!startup.items}>{startup.items?.filter((e) => e.on).length ?? ''}</span>
       {:else if !['overview', 'diskmap', 'startup'].includes(a.key)}
         {@const size = areaSize(a.key)}
         <span class="sz" class:hide={size === undefined}>{size === undefined ? '' : bytes(size)}</span>
