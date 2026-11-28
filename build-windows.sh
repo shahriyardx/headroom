@@ -25,13 +25,24 @@ info=$(makensis -HDRINFO 2>/dev/null)
 nver=$(makensis -VERSION | sed 's/^v//')
 strlen=$(grep -o 'NSIS_MAX_STRLEN=[0-9]*' <<<"$info" | cut -d= -f2)
 stamp="$nsis/.sift-$nver-$strlen"
+# These files end up inside every installer: only known downloads are used.
+# SHA-256 of the official zips (their MD5 matches SourceForge's published one).
+declare -A NSIS_SHA256=(
+  [nsis-3.13.zip]=ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+  [nsis-3.13-strlen_8192.zip]=8096bc89cb01b9e726cc09fefef86e977ce934005200468b649e39a1ce6c969f
+)
+fetch() { # fetch <zip name> <dest>
+  local want=${NSIS_SHA256[$1]:-}
+  [ -n "$want" ] || { echo "No pinned checksum for $1: add one to NSIS_SHA256 after checking it"; exit 1; }
+  curl -sSfL -A "Wget/1.21" "https://downloads.sourceforge.net/project/nsis/NSIS%203/$nver/$1" -o "$2"
+  echo "$want  $2" | sha256sum -c --quiet - || { echo "Checksum mismatch for $1"; exit 1; }
+}
 if [ ! -f "$stamp" ]; then
   tmp=$(mktemp -d)
-  sf="https://downloads.sourceforge.net/project/nsis/NSIS%203/$nver"
-  curl -sSfL -A "Wget/1.21" "$sf/nsis-$nver.zip" -o "$tmp/nsis.zip"
+  fetch "nsis-$nver.zip" "$tmp/nsis.zip"
   bsdtar -xf "$tmp/nsis.zip" -C "$tmp"
   if [ "$strlen" = "8192" ]; then
-    curl -sSfL -A "Wget/1.21" "$sf/nsis-$nver-strlen_8192.zip" -o "$tmp/big.zip"
+    fetch "nsis-$nver-strlen_8192.zip" "$tmp/big.zip"
     bsdtar -xf "$tmp/big.zip" -C "$tmp/nsis-$nver"
   fi
   mkdir -p "$nsis"
