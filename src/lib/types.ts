@@ -42,7 +42,8 @@ export type Progress =
   | { kind: 'area'; area: string; size: number; count: number; safe: number; review: number; careful: number }
   | { kind: 'tick'; files: number; path: string };
 
-export type Step = 'start' | 'ok' | 'fail';
+/** 'done': finished, but no space freed (moved to the Trash, handed to Steam). */
+export type Step = 'start' | 'ok' | 'done' | 'fail';
 
 export interface Job {
   ids: string[];

@@ -100,7 +100,8 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
     let seen = Mutex::new(HashSet::new());
     let mut items = vec![];
     let mut errors = vec![];
-    let crashed = |area: &str| ScanError { area: area.into(), message: "The scanner crashed".into() };
+    // One scanner thread can fill several areas: a crash is shown on each of them.
+    let crashed = |areas: &[&str]| areas.iter().map(|a| ScanError { area: (*a).into(), message: "The scanner crashed".into() }).collect::<Vec<_>>();
     let done = |area: &str, v: &[Item]| progress(area_done(area, v));
 
     std::thread::scope(|s| {
@@ -154,24 +155,24 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
                 items.extend(p);
                 items.extend(l);
             }
-            Err(_) => errors.push(crashed("projects")),
+            Err(_) => errors.extend(crashed(&["projects", "large_files"])),
         }
         match docker.join() {
             Ok(Ok(v)) => items.extend(v),
             Ok(Err(message)) => errors.push(ScanError { area: "docker".into(), message }),
-            Err(_) => errors.push(crashed("docker")),
+            Err(_) => errors.extend(crashed(&["docker"])),
         }
         match tools.join() {
             Ok(v) => items.extend(v),
-            Err(_) => errors.push(crashed("toolchains")),
+            Err(_) => errors.extend(crashed(&["toolchains", "app_caches"])),
         }
         match apps.join() {
             Ok(v) => items.extend(v),
-            Err(_) => errors.push(crashed("apps")),
+            Err(_) => errors.extend(crashed(&["apps"])),
         }
         match sys.join() {
             Ok(v) => items.extend(v),
-            Err(_) => errors.push(crashed("system")),
+            Err(_) => errors.extend(crashed(&["logs", "trash", "packages"])),
         }
     });
 

@@ -132,7 +132,7 @@ export function jobState(ids: string[]): null | 'queued' | 'work' | 'ok' | 'fail
   if (!job || !ids.some((id) => job.ids.includes(id))) return null;
   const steps = ids.map((id) => job.steps[id]);
   if (steps.includes('start')) return 'work';
-  if (steps.every((s) => s === 'ok' || s === 'fail')) return steps.includes('fail') ? 'fail' : 'ok';
+  if (steps.every((s) => s && s !== 'start')) return steps.includes('fail') ? 'fail' : 'ok';
   return 'queued';
 }
 

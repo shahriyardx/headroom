@@ -365,6 +365,14 @@ fn scan_dirs_running(home: &Path, dirs: &[PathBuf], exes: &[PathBuf], appimages:
             .entry(a.key.clone())
             .and_modify(|g| {
                 g.launchers += 1;
+                // Every launcher file goes with the app, not only the first one.
+                if let (Action::TrashPaths(have), Action::TrashPaths(more)) = (&mut g.action, &a.action) {
+                    for f in more {
+                        if !have.contains(f) {
+                            have.push(f.clone());
+                        }
+                    }
+                }
                 g.names.extend(a.names.iter().cloned());
                 // "LibreOffice" over "LibreOffice Writer": the shortest launcher name.
                 if a.name.len() < g.name.len() {
@@ -573,7 +581,16 @@ fn build_item(a: App, home: &Path, shared: &[String], icons: &IconIndex, seen: &
     if a.launchers > 1 {
         meta.push_str(&format!(" · {} launchers", a.launchers));
     }
-    let leftovers = find_leftovers(home, &a.names, shared);
+    let mut leftovers = find_leftovers(home, &a.names, shared);
+    // A Flatpak keeps its settings and data in ~/.var/app/<id>.
+    if let Some(id) = a.key.strip_prefix("flatpak:") {
+        // Flatpak ids are reverse-DNS: they always contain a dot.
+        let safe = id.contains('.') && !id.starts_with('.') && !id.contains("..") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+        let data = home.join(".var/app").join(id);
+        if safe && fs::symlink_metadata(&data).is_ok_and(|m| m.is_dir()) {
+            leftovers.push((data, false));
+        }
+    }
     super::build(
         super::Spec {
             id_path: a.desktop.clone(),
@@ -876,5 +893,55 @@ mod tests {
         assert!(running_in(None, &[img.clone()], &[], &[img.clone()]));
         assert!(running_in(None, &[PathBuf::from("/home/u/.local/zed.app")], &[PathBuf::from("/home/u/.local/zed.app/libexec/zed-editor")], &[]));
         assert!(!running_in(None, &[img], &[], &[]));
+    }
+
+    #[test]
+    fn every_launcher_of_a_grouped_app_is_removed() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        let apps = h.join(".local/share/applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(h.join("Applications")).unwrap();
+        let img = h.join("Applications/T3.AppImage");
+        fs::write(&img, vec![0u8; 100]).unwrap();
+        for (file, name) in [("t3code.desktop", "T3 Code"), ("t3code-new.desktop", "T3 Code New Window")] {
+            fs::write(apps.join(file), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\" %U\n", img.display())).unwrap();
+        }
+        let seen = std::sync::Mutex::new(std::collections::HashSet::new());
+        let items = scan_dirs(h, &[apps.clone()], &[], &seen);
+        assert_eq!(items.len(), 1);
+        let Action::TrashPaths(files) = &items[0].children[0].action else { panic!("not a trash action") };
+        assert_eq!(files[0], img, "the AppImage stays first (running check uses it)");
+        assert!(files.contains(&apps.join("t3code.desktop")) && files.contains(&apps.join("t3code-new.desktop")));
+    }
+
+    #[test]
+    fn flatpak_data_folder_is_offered_as_settings_and_data() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        let apps = h.join(".local/share/applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::write(apps.join("org.gimp.GIMP.desktop"), "[Desktop Entry]\nType=Application\nName=GIMP\nExec=/usr/bin/flatpak run --branch=stable org.gimp.GIMP %U\n").unwrap();
+        let data = h.join(".var/app/org.gimp.GIMP");
+        fs::create_dir_all(data.join("config")).unwrap();
+        fs::write(data.join("config/f"), "x").unwrap();
+        fs::create_dir_all(h.join(".var/app/org.other.App")).unwrap();
+        let seen = std::sync::Mutex::new(std::collections::HashSet::new());
+        let items = scan_dirs(h, &[apps], &[], &seen);
+        let gimp = items.iter().find(|i| i.name == "GIMP").unwrap();
+        let part = gimp.children.iter().find(|c| c.group == "app_data").expect("data part");
+        assert_eq!(part.action, Action::RemoveDir(data));
+        assert_eq!(part.risk, Risk::Review);
+        assert!(!gimp.children.iter().any(|c| c.path.as_deref().unwrap_or("").contains("org.other.App")));
+
+        // `--branch stable` (space, not `=`) makes "stable" look like the id: never offered.
+        let t2 = tempfile::tempdir().unwrap();
+        let h2 = t2.path();
+        let apps2 = h2.join(".local/share/applications");
+        fs::create_dir_all(&apps2).unwrap();
+        fs::write(apps2.join("x.desktop"), "[Desktop Entry]\nType=Application\nName=Odd\nExec=flatpak run --branch stable org.odd.App\n").unwrap();
+        fs::create_dir_all(h2.join(".var/app/stable/data")).unwrap();
+        let items = scan_dirs(h2, &[apps2], &[], &seen);
+        assert!(items.iter().flat_map(|i| &i.children).all(|c| !c.path.as_deref().unwrap_or("").contains(".var/app")));
     }
 }

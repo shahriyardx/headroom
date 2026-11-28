@@ -10,13 +10,18 @@
   const parents = $derived(new Map((app.result?.items ?? []).map((i) => [i.id, i])));
   const apps = $derived(new Set(chosen.filter((l) => l.area === 'apps').map((l) => l.parent)));
   const onlyApps = $derived(chosen.every((l) => l.area === 'apps'));
+  // One row per group, or per app with the parts that go ("App, Cache").
   const rows = $derived.by(() => {
-    const m = new Map<string, number>();
+    const m = new Map<string, { size: number; parts: Set<string> }>();
     for (const l of chosen) {
-      const k = l.area === 'apps' ? (parents.get(l.parent ?? '')?.name ?? 'App') : (GROUPS[l.group]?.label ?? 'Large files');
-      m.set(k, (m.get(k) ?? 0) + l.size);
+      const isApp = l.area === 'apps';
+      const k = isApp ? (parents.get(l.parent ?? '')?.name ?? 'App') : (GROUPS[l.group]?.label ?? 'Large files');
+      const r = m.get(k) ?? { size: 0, parts: new Set<string>() };
+      r.size += l.size;
+      if (isApp) r.parts.add(l.name);
+      m.set(k, r);
     }
-    return [...m].sort((a, b) => b[1] - a[1]);
+    return [...m].map(([name, r]) => ({ name, size: r.size, parts: [...r.parts].join(', ') })).sort((a, b) => b.size - a.size);
   });
   const needsRoot = $derived(
     chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
@@ -40,7 +45,7 @@
       </p>
     </div>
     <ul>
-      {#each rows as [name, size] (name)}<li><span>{name}</span><span>{bytes(size)}</span></li>{/each}
+      {#each rows as r (r.name)}<li><span>{r.name}{#if r.parts}<small>{r.parts}</small>{/if}</span><span>{bytes(r.size)}</span></li>{/each}
       <li><span>Total</span><span>{bytes(total)}</span></li>
     </ul>
     {#if needsRoot}<div class="hint"><Icon name="lock" />This needs your password. You will see one prompt.</div>{/if}

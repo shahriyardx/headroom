@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { GROUPS, RISK } from './groups';
+  import { AREAS, GROUPS, RISK } from './groups';
   import { app, busy, cleaning, jobState, leaves, scan, selectedLeaves, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import { Tween } from 'svelte/motion';
@@ -53,7 +53,8 @@
       {#each app.last.failed as f (f.id)}<div class="fail">{f.name}: {f.message}</div>{/each}
     </div>
   {/if}
-  {#each app.result!.errors as e (e.area)}<div class="banner warn">{e.area}: {e.message}</div>{/each}
+  {#if app.error}<div class="banner warn">Scan failed: {app.error}. These numbers may be out of date.</div>{/if}
+  {#each app.result!.errors as e (e.area)}<div class="banner warn">{AREAS.find((a) => a.key === e.area)?.label ?? e.area}: {e.message}</div>{/each}
 
   <div class="eyebrow">{job ? (job.done ? 'Freed' : 'Freed so far') : 'Safe to clean'}</div>
   <div class="hero">
@@ -85,7 +86,7 @@
             <button class="cb {tick(g.ids)}" aria-label="Select {GROUPS[g.key].label}" disabled={busy()}
               onclick={(e) => { e.stopPropagation(); toggle(g.ids); }}></button>{/if}
           <span class="tile"><Icon name={GROUPS[g.key].icon} /></span>
-          <div class="t"><div>{GROUPS[g.key].label}</div><div>{st === 'work' ? 'Cleaning…' : st === 'ok' ? 'Freed' : st === 'fail' ? 'Some items could not be cleaned' : st === 'queued' ? 'Waiting' : GROUPS[g.key].note(g.items)}</div></div>
+          <div class="t"><div>{GROUPS[g.key].label}</div><div>{st === 'work' ? 'Cleaning…' : st === 'ok' ? 'Done' : st === 'fail' ? 'Some items could not be cleaned' : st === 'queued' ? 'Waiting' : GROUPS[g.key].note(g.items)}</div></div>
           <span class="pill p-{g.items[0].risk}">{RISK[g.items[0].risk]}</span>
           <span class="s num">{bytes(g.size)}</span>
           <Icon name="chev" class="ic chev" />

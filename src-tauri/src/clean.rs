@@ -128,16 +128,37 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
     }
 }
 
-fn report(res: &mut CleanResult, it: &Item, r: Result<(), String>, progress: &dyn Fn(&str, Step)) {
+/// Whether finishing this action frees disk space. Trash moves free nothing
+/// until the Trash is emptied; Steam only opens its own uninstall dialog.
+fn frees_space(action: &Action) -> bool {
+    match action {
+        Action::TrashFile(_) | Action::TrashPaths(_) | Action::TrashApp(_) => false,
+        Action::Run(program, _) if program == "steam" => false,
+        Action::EmptyDirs(dirs) => dirs.iter().any(|d| d.exists()),
+        _ => true,
+    }
+}
+
+fn report(res: &mut CleanResult, it: &Item, r: Result<(), String>, frees: bool, progress: &dyn Fn(&str, Step)) {
     match r {
-        Ok(()) => {
+        Ok(()) if frees => {
             res.freed += it.size;
             progress(&it.id, Step::Ok);
         }
+        Ok(()) => progress(&it.id, Step::Done),
         Err(message) => {
             res.failed.push(Failure { id: it.id.clone(), name: it.name.clone(), message });
             progress(&it.id, Step::Fail);
         }
+    }
+}
+
+/// A readable message for a failed `pkexec` run.
+fn root_error(code: Option<i32>, stderr: &str) -> String {
+    match code {
+        Some(126) => "Password prompt was cancelled".into(),
+        Some(127) => "Not allowed: wrong password or no admin rights".into(),
+        _ => stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("An admin command failed").trim().to_string(),
     }
 }
 
@@ -168,7 +189,7 @@ pub fn clean(items: &[Item], ids: &[String], home: &Path, progress: &dyn Fn(&str
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // Generous limit: the user has to type a password first.
         let o = run_for("pkexec", &args, CLEAN_TIMEOUT)?;
-        if o.status.success() { Ok(()) } else { Err("Password prompt was cancelled or the command failed".to_string()) }
+        if o.status.success() { Ok(()) } else { Err(root_error(o.status.code(), &String::from_utf8_lossy(&o.stderr))) }
     })
 }
 
@@ -198,7 +219,7 @@ pub fn clean_with(
         let locked = parent.get(it.id.as_str()).is_some_and(|p| p.locked);
         if locked {
             progress(&it.id, Step::Start);
-            report(&mut res, it, Err("Locked: Sift will not remove it".into()), progress);
+            report(&mut res, it, Err("Locked: Sift will not remove it".into()), true, progress);
         }
         !locked
     });
@@ -222,7 +243,7 @@ pub fn clean_with(
                     failed_apps.insert(p.id.as_str());
                 }
             }
-            report(&mut res, it, r.clone(), progress);
+            report(&mut res, it, r.clone(), true, progress);
         }
     }
 
@@ -232,16 +253,17 @@ pub fn clean_with(
         progress(&it.id, Step::Start);
         let app = parent.get(it.id.as_str()).map(|p| p.id.as_str());
         if it.group != "app_part" && app.is_some_and(|a| failed_apps.contains(a)) {
-            report(&mut res, it, Err("Kept because the app itself could not be removed".into()), progress);
+            report(&mut res, it, Err("Kept because the app itself could not be removed".into()), true, progress);
             continue;
         }
+        let frees = frees_space(&it.action);
         let r = run_action(&it.action, home);
         if r.is_err() && it.group == "app_part" {
             if let Some(a) = app {
                 failed_apps.insert(a);
             }
         }
-        report(&mut res, it, r, progress);
+        report(&mut res, it, r, frees, progress);
     }
     res
 }
@@ -428,5 +450,31 @@ mod tests {
         assert!(guard(&home.join(".cache/victim"), &home).unwrap_err().contains("outside"));
         assert!(run_action(&Action::RemoveDir(home.join(".cache/victim")), &home).is_err());
         assert!(outside.join("victim").exists());
+    }
+
+    #[test]
+    fn trash_moves_steam_and_missing_folders_do_not_count_as_freed() {
+        let (_t, home) = setup();
+        assert!(!frees_space(&Action::TrashFile(home.join("big.iso"))));
+        assert!(!frees_space(&Action::TrashPaths(vec![home.join("zed.app")])));
+        assert!(!frees_space(&Action::TrashApp(home.join("Applications/X.app"))));
+        assert!(!frees_space(&Action::Run("steam".into(), vec!["steam://uninstall/1".into()])));
+        assert!(!frees_space(&Action::EmptyDirs(vec![home.join("no-cache")])));
+        assert!(frees_space(&Action::RemoveDir(home.join("a"))));
+
+        let items = vec![item("1", 5, Action::EmptyDirs(vec![home.join("no-cache")]))];
+        let steps = std::cell::RefCell::new(vec![]);
+        let r = clean(&items, &["1".into()], &home, &|id, step| steps.borrow_mut().push((id.to_string(), step)));
+        assert_eq!(r.freed, 0);
+        assert!(r.failed.is_empty());
+        assert_eq!(steps.into_inner().last(), Some(&("1".to_string(), Step::Done)));
+    }
+
+    #[test]
+    fn root_errors_say_what_went_wrong() {
+        assert_eq!(root_error(Some(126), ""), "Password prompt was cancelled");
+        assert_eq!(root_error(Some(127), ""), "Not allowed: wrong password or no admin rights");
+        assert_eq!(root_error(Some(1), "warning: x\nerror: target not found: foo\n"), "error: target not found: foo");
+        assert_eq!(root_error(None, ""), "An admin command failed");
     }
 }

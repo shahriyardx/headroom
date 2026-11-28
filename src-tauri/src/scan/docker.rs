@@ -56,7 +56,7 @@ pub fn parse_rows(text: &str) -> Result<Vec<Item>, String> {
                         .meta(format!("{} of {} images", total.saturating_sub(active), total))
                         .why(vec![
                             Reason::ok("No container uses these images"),
-                            Reason::ok("Docker pulls them again when needed"),
+                            Reason::ok("Docker pulls or builds them again when needed"),
                         ]),
                 );
             }

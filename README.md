@@ -44,10 +44,10 @@ Download from the [latest release](../../releases/latest):
 
 - **AppImage** (most distributions):
   ```bash
-  chmod +x Sift_0.0.1_amd64.AppImage
-  ./Sift_0.0.1_amd64.AppImage
+  chmod +x Sift_0.0.2_amd64.AppImage
+  ./Sift_0.0.2_amd64.AppImage
   ```
-- **Debian / Ubuntu**: `sudo apt install ./Sift_0.0.1_amd64.deb`
+- **Debian / Ubuntu**: `sudo apt install ./Sift_0.0.2_amd64.deb`
 
 Needs glibc 2.39 or newer (Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch, and other current distributions). On older systems, build from source.
 

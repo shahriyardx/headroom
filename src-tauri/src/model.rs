@@ -166,6 +166,9 @@ pub enum Progress {
 #[serde(rename_all = "snake_case")]
 pub enum Step {
     Start,
+    /// Done and its space is free.
     Ok,
+    /// Done, but no space was freed (moved to the Trash, handed to Steam, already gone).
+    Done,
     Fail,
 }

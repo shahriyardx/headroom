@@ -6,7 +6,7 @@
   import { bytes } from './format';
 
   const job = $derived(app.job!);
-  const finished = $derived(Object.values(job.steps).filter((s) => s === 'ok' || s === 'fail').length);
+  const finished = $derived(Object.values(job.steps).filter((s) => s !== 'start').length);
   const pct = $derived((finished / Math.max(job.ids.length, 1)) * 100);
   const freed = new Tween(0, { duration: 600, easing: cubicOut });
   $effect(() => {
