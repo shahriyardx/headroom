@@ -20,6 +20,13 @@ pub fn guard(path: &Path, home: &Path) -> Result<(), String> {
     if m.file_type().is_symlink() {
         return Err(format!("{} is a link, not deleted", path.display()));
     }
+    // The folders above it may be links too (~/.cache -> /elsewhere): resolve
+    // the real parent and require it inside the real home folder.
+    let real_home = fs::canonicalize(home).map_err(|e| format!("{}: {e}", home.display()))?;
+    let real_parent = path.parent().and_then(|p| fs::canonicalize(p).ok());
+    if !real_parent.is_some_and(|p| p.starts_with(&real_home)) {
+        return Err(format!("{} is outside your home folder (through a link), not deleted", path.display()));
+    }
     Ok(())
 }
 
@@ -39,6 +46,12 @@ pub fn guard_app(path: &Path, home: &Path) -> Result<(), String> {
     let m = fs::symlink_metadata(path).map_err(|_| format!("{} no longer exists", path.display()))?;
     if !m.is_dir() {
         return Err(format!("{} is a link or a file, not removed", path.display()));
+    }
+    // An Applications folder that is itself a link must not lead elsewhere.
+    let real_parent = fs::canonicalize(parent).ok();
+    let allowed = [Path::new("/Applications").to_path_buf(), home.join("Applications")];
+    if !allowed.iter().any(|a| fs::canonicalize(a).ok().is_some_and(|a| Some(&a) == real_parent.as_ref())) {
+        return Err(format!("{} is not in an Applications folder, not removed", path.display()));
     }
     Ok(())
 }
@@ -403,5 +416,17 @@ mod tests {
         let r = clean_with(&[app], &["apps:app_data:/n".into()], &home, &|_, _| {}, &|_| Ok(()));
         assert_eq!(r.failed.len(), 1);
         assert!(home.join(".config/nvim").exists());
+    }
+
+    #[test]
+    fn guard_refuses_paths_whose_parent_folder_links_outside_home() {
+        let (t, home) = setup();
+        let outside = t.path().join("outside");
+        fs::create_dir_all(outside.join("victim")).unwrap();
+        // ~/.cache is a link to a folder outside home.
+        symlink(&outside, home.join(".cache")).unwrap();
+        assert!(guard(&home.join(".cache/victim"), &home).unwrap_err().contains("outside"));
+        assert!(run_action(&Action::RemoveDir(home.join(".cache/victim")), &home).is_err());
+        assert!(outside.join("victim").exists());
     }
 }
