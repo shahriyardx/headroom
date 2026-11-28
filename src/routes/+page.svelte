@@ -19,7 +19,7 @@
 
   // Keyboard: 1-9 jump to a page, up/down walk the sidebar. Ignored while typing.
   function keys(e: KeyboardEvent) {
-    if (scanningView || app.confirm || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((app.scanning && !app.quiet) || !app.result || app.confirm || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLInputElement) return;
     const i = AREAS.findIndex((a) => a.key === app.view);
     let next = -1;
@@ -29,6 +29,7 @@
     if (next < 0 || next >= AREAS.length) return;
     e.preventDefault();
     app.view = AREAS[next].key;
+    app.reveal = false;
     app.open = null;
   }
 

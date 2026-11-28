@@ -6,7 +6,8 @@
   const live = $derived(app.scanning && !app.quiet);
   const areaSize = (key: string) => (live ? app.areas[key]?.size : app.result ? sizeOf(inArea(key)) : undefined);
   // Same condition +page uses to show the scan screen: nothing to navigate to yet.
-  const locked = $derived(live || app.reveal || !app.result);
+  // Locked only while a scan runs: the finished scan screen can be left from here.
+  const locked = $derived(live || !app.result);
   const appCount = $derived(inArea('apps').length);
   import { bytes, pct } from './format';
 
@@ -29,7 +30,7 @@
   <div class="brand"><div class="mark"><i></i></div>Sift</div>
   {#each AREAS as a, i (a.key)}
     {#if a.section && a.section !== AREAS[i - 1]?.section}<div class="grp">{a.section}</div>{/if}
-    <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} disabled={locked} onclick={() => { app.view = a.key; app.open = null; }}>
+    <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} disabled={locked} onclick={() => { app.view = a.key; app.open = null; app.reveal = false; }}>
       <Icon name={a.icon} />{a.label}
       {#if a.key === 'apps'}
         <span class="sz" class:hide={!app.result || live}>{appCount}</span>
