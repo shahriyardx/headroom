@@ -340,22 +340,21 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .part .z { font-family: var(--mono); font-size: 12px; text-align: right; }
 .seg.hidden { display: none; }
 
-/* macOS draft: translucent sidebar under overlay traffic lights, system font, Finder-style selection. */
-html.mac { --sans: -apple-system, 'SF Pro Text', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, monospace; --accent: #0a84ff; }
+/* macOS draft: translucent sidebar under overlay traffic lights, system font, neutral grey selection. */
+html.mac { --sans: -apple-system, 'SF Pro Text', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, monospace; --bg: #1e1e1e; --raise: #252526; --hover: rgba(255,255,255,.1); --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14); --fg-3: #8e8e93; }
 html.mac, html.mac body { background: transparent; }
-html.mac body { font-size: 13px; letter-spacing: -.003em; }
-html.mac .side { background: transparent; border-right: 1px solid rgba(255,255,255,.07); padding-top: 52px; }
+html.mac .side { background: transparent; border-right: 1px solid rgba(0,0,0,.35); padding: 46px 10px 14px; }
 html.mac .brand { display: none; }
-html.mac .grp { text-transform: none; font-size: 11px; font-weight: 600; color: rgba(255,255,255,.4); padding-left: 10px; }
-html.mac .item { border-radius: 7px; padding: 5px 10px; }
-html.mac .nav-pill { background: var(--accent); border-radius: 7px; }
-html.mac .item .ic { color: var(--accent); }
-html.mac .item.on, html.mac .item.on .ic, html.mac .item.on .sz { color: #fff; }
-html.mac .item:not(.on):hover { background: rgba(255,255,255,.06); }
-html.mac .disk { background: rgba(0,0,0,.18); border-color: rgba(255,255,255,.08); border-radius: 10px; }
-html.mac .top { height: 52px; background: rgba(12,12,14,.6); backdrop-filter: blur(20px); }
-html.mac .btn { border-radius: 6px; height: 28px; border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.06); }
-html.mac .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
-html.mac .btn.quiet { background: none; }
-html.mac .card, html.mac .disk { border-radius: 10px; }
-html.mac .view { background: #1c1c1e; }
+html.mac .grp { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.35); padding: 16px 10px 5px; }
+html.mac .item { border-radius: 6px; padding: 4px 10px; color: var(--fg); }
+html.mac .nav-pill { background: rgba(255,255,255,.12); border-radius: 6px; }
+html.mac .item .ic, html.mac .item.on .ic { color: var(--fg-2); }
+html.mac .item:not(.on):hover { background: rgba(255,255,255,.05); }
+html.mac .disk { background: rgba(0,0,0,.16); border-color: rgba(255,255,255,.07); border-radius: 8px; }
+html.mac .view { background: var(--bg); }
+html.mac .top { background: #262626; border-bottom: 1px solid rgba(0,0,0,.4); }
+html.mac .bar { background: #262626; border-top: 1px solid rgba(0,0,0,.4); }
+html.mac .btn { border-radius: 6px; height: 26px; border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.1); box-shadow: 0 .5px 0 rgba(0,0,0,.3); }
+html.mac .btn.pri { background: #e8e8ed; border-color: transparent; color: #1c1c1e; }
+html.mac .btn.quiet { background: none; box-shadow: none; }
+html.mac .card { border-radius: 8px; }
