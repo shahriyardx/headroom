@@ -16,13 +16,34 @@ It also uninstalls apps together with the cache and settings they leave behind.
 - Uninstalls apps and their leftovers
 - Never deletes anything without your confirmation
 
-## Download
+## Install
 
-Get the latest version from the [releases page](../../releases/latest).
+Download Sift from the [releases page](../../releases/latest).
 
-- Linux: the AppImage on most distributions, or the `.deb` on Debian and Ubuntu
-- macOS: the `.dmg`, then drag Sift to Applications
-- Windows: the setup `.exe`
+### Windows
+
+1. Download `Sift_x.x.x_x64-setup.exe` and open it.
+2. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+
+### macOS
+
+1. Download `Sift_x.x.x_universal.dmg`, open it and drag Sift to Applications.
+2. Open Sift. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
+3. If macOS says Sift "is damaged", run this once in Terminal, then open Sift again:
+   ```bash
+   xattr -cr /Applications/Sift.app
+   ```
+
+### Linux
+
+- Most distributions: download the `.AppImage`, then run:
+  ```bash
+  chmod +x Sift_*.AppImage
+  ./Sift_*.AppImage
+  ```
+- Debian and Ubuntu: download the `.deb`, then run `sudo apt install ./Sift_*.deb`
+
+Sift is not code-signed yet, so Windows and macOS warn the first time you open it.
 
 ## Contributing
 
