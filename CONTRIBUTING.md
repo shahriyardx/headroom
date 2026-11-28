@@ -1,0 +1,38 @@
+# Contributing
+
+## Setup
+
+You need Rust, [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+```bash
+bun install
+bun run tauri dev
+```
+
+## Tests
+
+```bash
+cd src-tauri && cargo test
+bun run check
+```
+
+## Builds
+
+All builds are made locally. There is no CI.
+
+- Linux: `./build-linux.sh` makes an AppImage and a `.deb` in `dist/release`.
+- macOS: `./build-mac.sh` makes a universal `.dmg` in `dist/release`. It must run on a Mac. Add `--upload` to attach the `.dmg` to the GitHub release of the current version.
+
+The version is set in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+
+## Safety rules
+
+Sift deletes files, so every change must keep these rules:
+
+- Nothing is deleted without a confirmation dialog.
+- Every path goes through `guard()` in `src-tauri/src/clean.rs` right before it is deleted.
+- Symlinks are never followed.
+- Programs are started with argument lists, never through a shell.
+- Git data is read with libgit2, so a repository's hooks and filters never run.
+
+Add a test for every new delete path.
