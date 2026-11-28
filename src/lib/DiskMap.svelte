@@ -17,14 +17,18 @@
   // Paths Sift already knows how to clean: shown green.
   const cleanable = $derived(new Set((app.result?.items ?? []).flatMap((i) => [i, ...i.children]).map((i) => i.path).filter(Boolean)));
 
-  // Biggest blocks only; the rest is one grey block.
-  const MAX = 40;
+  // Blocks under 1% of the folder become one "smaller items" block: tiny
+  // boxes cannot show a name and only add noise.
+  const MAX = 30;
+  const MIN_SHARE = 0.01;
   const shown = $derived.by(() => {
     const nodes = map.nodes.filter((n) => n.size > 0);
-    if (nodes.length <= MAX) return nodes;
-    const rest = nodes.slice(MAX - 1);
-    const other: MapNode = { name: `${rest.length} smaller items`, path: '', size: rest.reduce((s, n) => s + n.size, 0), files: rest.reduce((s, n) => s + n.files, 0), dir: false, days: 0 };
-    return [...nodes.slice(0, MAX - 1), other];
+    const sum = nodes.reduce((s, n) => s + n.size, 0);
+    const big = nodes.filter((n, k) => k < MAX && n.size >= sum * MIN_SHARE);
+    const rest = nodes.slice(big.length);
+    if (!rest.length) return big;
+    const other: MapNode = { name: `${rest.length} smaller ${rest.length === 1 ? 'item' : 'items'}`, path: '', size: rest.reduce((s, n) => s + n.size, 0), files: rest.reduce((s, n) => s + n.files, 0), dir: false, days: 0 };
+    return [...big, other];
   });
   const rects = $derived(squarify(shown.map((n) => n.size), w, h));
   const total = $derived(map.current?.size ?? 0);
@@ -121,7 +125,7 @@
           <button class="blk" class:sel={n.path && n.path === map.selected} class:clean={cleanable.has(n.path)} class:rest={!n.path}
             style:left="{r.x + 3}px" style:top="{r.y + 3}px" style:width="{Math.max(r.w - 6, 0)}px" style:height="{Math.max(r.h - 6, 0)}px"
             title="{n.name} · {bytes(n.size)}" onclick={() => pick(n)} ondblclick={() => n.dir && n.path && map.open(n.path)}>
-            {#if r.w > 70 && r.h > 34}<span class="n">{n.name}</span><span class="z">{bytes(n.size)}</span>{/if}
+            {#if r.w > 56 && r.h > 34}<span class="n">{n.name}</span><span class="z">{bytes(n.size)}</span>{:else if r.w > 40 && r.h > 18}<span class="z">{bytes(n.size)}</span>{/if}
           </button>
         {/if}
       {/each}
