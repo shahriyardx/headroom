@@ -25,6 +25,8 @@ export const app = $state({
   confirm: null as string[] | null,
   last: null as CleanResult | null,
   error: '',
+  /** Area being rescanned on its own (Docker). */
+  refreshing: '',
 });
 
 export const inArea = (area: string): Item[] => app.result?.items.filter((i) => i.area === area) ?? [];
@@ -86,6 +88,27 @@ export async function scan(quiet = false) {
   }
 }
 
+/** Rescan Docker alone, e.g. after starting the daemon, without redoing the whole scan. */
+export async function rescanDocker() {
+  const r = app.result;
+  if (!r || busy()) return;
+  app.refreshing = 'docker';
+  const stale = r.items.filter((i) => i.area === 'docker').flatMap(leafIds);
+  // The old error stays up while scanning, so the page never flashes "tidy" in between.
+  const others = () => r.errors.filter((e) => e.area !== 'docker');
+  try {
+    const found = await invoke<Item[]>('rescan_docker');
+    r.items = [...r.items.filter((i) => i.area !== 'docker'), ...found];
+    r.errors = others();
+    for (const id of stale) app.selected.delete(id);
+    for (const i of found) for (const l of i.children.length ? i.children : [i]) if (l.selected) app.selected.add(l.id);
+  } catch (e) {
+    r.errors = [...others(), { area: 'docker', message: String(e) }];
+  } finally {
+    app.refreshing = '';
+  }
+}
+
 /** Clean in the background. The UI stays usable; rows and the activity bar follow `app.job`. */
 export async function clean(ids: string[]) {
   const chosen = leaves().filter((l) => ids.includes(l.id));
@@ -139,7 +162,7 @@ export function jobState(ids: string[]): null | 'queued' | 'work' | 'ok' | 'fail
 export const cleaning = () => !!app.job && !app.job.done;
 
 /** True while cleaning, or while a scan may still change what ids point at. */
-export const busy = () => (!!app.job && !app.job.done) || app.scanning;
+export const busy = () => (!!app.job && !app.job.done) || app.scanning || !!app.refreshing;
 
 export async function ignore(item: Item) {
   if (!item.path || !app.result) return;

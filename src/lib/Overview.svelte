@@ -38,7 +38,7 @@
   ];
 </script>
 
-<div class="top">
+<div class="top" data-tauri-drag-region>
   <h2>Overview</h2>
   <div class="r">
     {cleaning() ? 'Cleaning…' : app.scanning ? 'Updating…' : `Scanned at ${app.scannedAt}`}
@@ -53,8 +53,8 @@
       {#each app.last.failed as f (f.id)}<div class="fail">{f.name}: {f.message}</div>{/each}
     </div>
   {/if}
-  {#if app.error}<div class="banner warn">Scan failed: {app.error}. These numbers may be out of date.</div>{/if}
-  {#each app.result!.errors as e (e.area)}<div class="banner warn">{AREAS.find((a) => a.key === e.area)?.label ?? e.area}: {e.message}</div>{/each}
+  {#if app.error}<div class="notice"><Icon name="alert" /><b>Scan failed</b><span>{app.error}. These numbers may be out of date.</span></div>{/if}
+  {#each app.result!.errors as e (e.area)}<div class="notice"><Icon name="alert" /><b>{AREAS.find((a) => a.key === e.area)?.label ?? e.area}</b><span>{e.message}</span></div>{/each}
 
   <div class="eyebrow">{job ? (job.done ? 'Freed' : 'Freed so far') : 'Safe to clean'}</div>
   <div class="hero">

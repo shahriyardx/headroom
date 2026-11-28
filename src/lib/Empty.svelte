@@ -1,9 +1,12 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { app, busy, scan } from './store.svelte';
+  import { app, busy, rescanDocker, scan } from './store.svelte';
 
   type Kind = 'clean' | 'error' | 'filter';
   let { kind, area, message = '', onclear }: { kind: Kind; area: string; message?: string; onclear?: () => void } = $props();
+
+  // Docker has its own scanner, so its page rescans only Docker.
+  const rescan = () => (area === 'docker' ? rescanDocker() : scan());
 
   // [title, line, location]
   const COPY: Record<string, [string, string, string]> = {
@@ -46,11 +49,11 @@
     <h4>{copy[0]}</h4>
     <p>{copy[1]}</p>
     <div class="meta"><span>Checked {app.scannedAt}</span><span>{copy[2]}</span></div>
-    <button class="btn" onclick={() => scan()} disabled={busy()}><Icon name="refresh" />Rescan</button>
+    <button class="btn" onclick={rescan} disabled={busy()}><Icon name="refresh" />Rescan</button>
   {:else if kind === 'error'}
     <h4>{message}</h4>
     <p>Fix this, then scan again.</p>
-    <button class="btn" onclick={() => scan()} disabled={busy()}><Icon name="refresh" />Rescan</button>
+    <button class="btn" onclick={rescan} disabled={busy()}><Icon name="refresh" />Rescan</button>
   {:else}
     <h4>No matches</h4>
     <p>Nothing here matches your filter. <button class="link" onclick={onclear}>Clear filter</button></p>

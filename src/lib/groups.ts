@@ -4,7 +4,6 @@ export const RISK: Record<Risk, string> = { safe: 'Safe', review: 'Review', care
 
 export const AREAS = [
   { key: 'overview', label: 'Overview', icon: 'gauge', section: '' },
-  { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'Apps' },
   { key: 'projects', label: 'Projects', icon: 'folder', section: 'Developer' },
   { key: 'docker', label: 'Docker', icon: 'box', section: 'Developer' },
   { key: 'toolchains', label: 'Toolchains', icon: 'wrench', section: 'Developer' },
@@ -12,6 +11,7 @@ export const AREAS = [
   { key: 'logs', label: 'Logs', icon: 'log', section: 'System' },
   { key: 'trash', label: 'Trash', icon: 'trash', section: 'System' },
   { key: 'packages', label: 'Packages', icon: 'pkg', section: 'System' },
+  { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'System' },
   { key: 'large_files', label: 'Large files', icon: 'file', section: 'Files' },
 ];
 

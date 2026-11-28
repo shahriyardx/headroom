@@ -101,7 +101,10 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .banner b { color: var(--fg); font-weight: 500; }
 .banner .btn { margin-left: auto; height: 24px; }
 .banner .fail { width: 100%; font-size: 12px; color: var(--fg-3); }
-.banner.warn { border-color: rgba(224,163,54,.35); color: var(--review); }
+.notice { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 9px 14px; border-radius: 10px; background: var(--raise); font-size: 12.5px; }
+.notice .ic { color: var(--review); }
+.notice b { font-weight: 600; }
+.notice span { color: var(--fg-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Checkbox and pills */
 .cb { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); flex: none; display: grid; place-items: center; }
@@ -226,7 +229,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .rbar .v { background: var(--review); }
 .rbar .c { background: var(--careful); }
 .a .rbar { margin: 9px 0 0 26px; }
-.a.live { background: var(--side); }
+.a.live { background: none; }
 .a.live .ic, .a.live .nm { color: var(--fg); }
 .a.live .rbar::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--fg-3), transparent); animation: glide 1.3s var(--ease) infinite; }
 @keyframes glide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
@@ -339,3 +342,34 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .part .p { font-family: var(--mono); font-size: 11.5px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .part .z { font-family: var(--mono); font-size: 12px; text-align: right; }
 .seg.hidden { display: none; }
+
+/* macOS draft: translucent sidebar under overlay traffic lights, system font, neutral grey selection. */
+html.mac { --sans: -apple-system, 'SF Pro Text', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, monospace; --bg: #1e1e1e; --raise: #252526; --hover: rgba(255,255,255,.1); --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14); --fg-3: #8e8e93; }
+html.mac, html.mac body { background: transparent; }
+html.mac .side { background: transparent; border-right: 1px solid rgba(0,0,0,.35); padding: 46px 10px 14px; }
+html.mac .brand { display: none; }
+html.mac .grp { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.35); padding: 16px 10px 5px; }
+html.mac .item { border-radius: 6px; padding: 4px 10px; color: var(--fg); }
+html.mac .nav-pill { background: rgba(255,255,255,.12); border-radius: 6px; }
+html.mac .item .ic, html.mac .item.on .ic { color: var(--fg-2); }
+html.mac .item:not(.on):hover { background: rgba(255,255,255,.05); }
+html.mac .disk { background: rgba(0,0,0,.16); border-color: rgba(255,255,255,.07); border-radius: 8px; }
+html.mac .view { background: var(--bg); }
+html.mac .top { background: #262626; border-bottom: 1px solid rgba(0,0,0,.4); }
+html.mac .bar { background: #262626; border-top: 1px solid rgba(0,0,0,.4); }
+html.mac .btn { border-radius: 6px; height: 26px; border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.1); box-shadow: 0 .5px 0 rgba(0,0,0,.3); }
+html.mac .btn.pri { background: #e8e8ed; border-color: transparent; color: #1c1c1e; }
+html.mac .btn.quiet { background: none; box-shadow: none; }
+html.mac .card { border-radius: 8px; }
+.row:hover, .tr:hover, .tr.open, .show-all:hover { background: rgba(255,255,255,.04); }
+/* Inset, rounded rows: hover and open states float inside the list instead of running edge to edge. */
+.list { padding: 0 12px 12px; }
+.thead, .tr { padding: 0 12px; }
+.tr { border-radius: 8px; border-bottom-color: transparent; }
+.thead { border-bottom-color: var(--line); }
+.row { margin: 0 -8px; padding: 0 12px; border-radius: 8px; border-bottom-color: transparent; }
+.show-all { border-radius: 8px; border-bottom: 0; }
+/* An open row and its details are one rounded block. */
+.tr.open { border-radius: 8px 8px 0 0; }
+.exp { background: rgba(255,255,255,.04); border-bottom: 0; border-radius: 0 0 8px 8px; padding: 0 12px 12px 46px; margin-bottom: 4px; }
+.card { background: rgba(0,0,0,.16); border-color: var(--line); }

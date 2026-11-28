@@ -97,7 +97,7 @@
   const short = (p: string) => p.replace(/^\/home\/[^/]+/, '~');
 </script>
 
-<div class="top">
+<div class="top" data-tauri-drag-region>
   <h2>{finished ? 'Scan complete' : 'Scanning'}</h2>
   <div class="r mono">{secs.toFixed(1)} s</div>
 </div>

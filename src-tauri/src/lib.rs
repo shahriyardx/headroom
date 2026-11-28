@@ -32,6 +32,16 @@ async fn scan(app: AppHandle, state: State<'_, AppState>) -> Result<ScanResult, 
     Ok(result)
 }
 
+/// Rescan Docker alone and swap its items into the stored scan.
+#[tauri::command]
+async fn rescan_docker(state: State<'_, AppState>) -> Result<Vec<Item>, String> {
+    let found = tauri::async_runtime::spawn_blocking(scan::rescan_docker).await.map_err(|e| e.to_string())??;
+    let mut items = state.items.lock().unwrap();
+    items.retain(|i| i.area != "docker");
+    items.extend(found.clone());
+    Ok(found)
+}
+
 #[tauri::command]
 async fn clean(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> Result<CleanResult, String> {
     let items = state.items.lock().unwrap().clone();
@@ -56,7 +66,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, clean, ignore_project])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

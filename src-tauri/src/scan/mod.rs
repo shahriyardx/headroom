@@ -72,6 +72,13 @@ fn assign_ids(items: &mut [Item]) {
     }
 }
 
+/// Scan only Docker, for the Docker page's own Rescan.
+pub fn rescan_docker() -> Result<Vec<Item>, String> {
+    let mut items = docker::scan_docker()?;
+    assign_ids(&mut items);
+    Ok(items)
+}
+
 /// Summary of one finished area for the scanning screen. Works on leaves
 /// (project folders, not projects).
 fn area_done(area: &str, items: &[Item]) -> Progress {

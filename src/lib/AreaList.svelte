@@ -34,7 +34,7 @@
   const flip = (id: string) => (app.open = app.open === id ? null : id);
 </script>
 
-<div class="top">
+<div class="top" data-tauri-drag-region>
   <h2>{#if meta.section}<span class="crumb">{meta.section} /</span>{/if} {meta.label}</h2>
   <div class="r">{items.length} {projects ? 'projects' : 'items'}</div>
 </div>
