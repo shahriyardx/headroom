@@ -1,0 +1,250 @@
+pub mod docker;
+pub mod projects;
+pub mod system;
+pub mod toolchains;
+
+use crate::config::Config;
+use crate::model::{Disk, Item, Progress, Risk, ScanError, ScanResult};
+use crate::util::{output, FILES};
+use std::sync::atomic::Ordering;
+use std::collections::HashSet;
+#[allow(unused_imports)]
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+/// Disk size, used and free for the home folder's disk. `df -kP` works the
+/// same on Linux and macOS (POSIX output, 1 KB blocks).
+pub fn disk(home: &Path) -> Disk {
+    let Some(out) = output("df", &["-kP", &home.to_string_lossy()]) else {
+        return Disk::default();
+    };
+    let n: Vec<u64> = out
+        .lines()
+        .nth(1)
+        .unwrap_or("")
+        .split_whitespace()
+        .skip(1)
+        .take(3)
+        .filter_map(|s| s.parse::<u64>().ok().map(|k| k * 1024))
+        .collect();
+    match n[..] {
+        [total, used, free] => Disk { total, used, free },
+        _ => Disk::default(),
+    }
+}
+
+/// Working folders of running processes (for "an app is running in this folder").
+#[cfg(not(target_os = "macos"))]
+fn process_cwds() -> Vec<PathBuf> {
+    fs::read_dir("/proc")
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
+                .filter_map(|e| fs::read_link(e.path().join("cwd")).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// macOS has no /proc: ask lsof for every process's working folder.
+#[cfg(target_os = "macos")]
+fn process_cwds() -> Vec<PathBuf> {
+    output("lsof", &["-a", "-d", "cwd", "-Fn"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix('n'))
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Ids come from what an item is (area, group, and its path or name), never from
+/// its position. An id kept from an older scan therefore means the same thing or
+/// nothing at all, so a stale id can never point at a different item.
+fn assign_ids(items: &mut [Item]) {
+    let id = |i: &Item| format!("{}:{}:{}", i.area, i.group, i.path.as_deref().unwrap_or(&i.name));
+    for it in items.iter_mut() {
+        it.id = id(it);
+        for c in it.children.iter_mut() {
+            c.id = id(c);
+        }
+    }
+}
+
+/// Summary of one finished area for the scanning screen. Works on leaves
+/// (project folders, not projects).
+fn area_done(area: &str, items: &[Item]) -> Progress {
+    let leaves: Vec<&Item> = items
+        .iter()
+        .flat_map(|i| if i.children.is_empty() { vec![i] } else { i.children.iter().collect() })
+        .collect();
+    let bytes = |r: Risk| leaves.iter().filter(|l| l.risk == r).map(|l| l.size).sum();
+    Progress::Area {
+        area: area.into(),
+        size: leaves.iter().map(|l| l.size).sum(),
+        count: leaves.len() as u32,
+        safe: bytes(Risk::Safe),
+        review: bytes(Risk::Review),
+        careful: bytes(Risk::Careful),
+    }
+}
+
+/// Run every scanner in parallel. One scanner failing or panicking becomes an
+/// entry in `errors`; the others still return their items. Every area reports
+/// `Progress::Area` exactly once, even when it finds nothing.
+pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync)) -> ScanResult {
+    FILES.store(0, Ordering::Relaxed);
+    let now = SystemTime::now();
+    let cwds = process_cwds();
+    let seen = Mutex::new(HashSet::new());
+    let mut items = vec![];
+    let mut errors = vec![];
+    let crashed = |area: &str| ScanError { area: area.into(), message: "The scanner crashed".into() };
+    let done = |area: &str, v: &[Item]| progress(area_done(area, v));
+
+    std::thread::scope(|s| {
+        let walk = s.spawn(|| {
+            let w = projects::walk(home, &|files, dir| {
+                progress(Progress::Tick { files, path: dir.display().to_string() })
+            });
+            let p = projects::scan_projects(home, &w.targets, &cfg.ignored_projects, &cwds, now, &seen);
+            done("projects", &p);
+            let l = projects::large_file_items(&w.large_files, now);
+            done("large_files", &l);
+            (p, l)
+        });
+        let docker = s.spawn(|| {
+            let r = docker::scan_docker();
+            done("docker", r.as_deref().unwrap_or(&[]));
+            r
+        });
+        let tools = s.spawn(|| {
+            let mut v = toolchains::scan_toolchains(home, &seen);
+            done("toolchains", &v);
+            let a = toolchains::scan_app_caches(home, &seen);
+            done("app_caches", &a);
+            v.extend(a);
+            v
+        });
+        let apps = s.spawn(|| {
+            #[cfg(target_os = "linux")]
+            let v = crate::apps::linux::scan(home, &seen);
+            #[cfg(target_os = "macos")]
+            let v = crate::apps::macos::scan(home, &seen);
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            let v: Vec<Item> = vec![];
+            done("apps", &v);
+            v
+        });
+        let sys = s.spawn(|| {
+            let parts = [("logs", system::scan_logs(home, &seen)), ("trash", system::scan_trash(home, &seen)), ("packages", system::scan_packages(&seen))];
+            parts
+                .into_iter()
+                .flat_map(|(area, it)| {
+                    let v: Vec<Item> = it.into_iter().collect();
+                    done(area, &v);
+                    v
+                })
+                .collect::<Vec<Item>>()
+        });
+
+        match walk.join() {
+            Ok((p, l)) => {
+                items.extend(p);
+                items.extend(l);
+            }
+            Err(_) => errors.push(crashed("projects")),
+        }
+        match docker.join() {
+            Ok(Ok(v)) => items.extend(v),
+            Ok(Err(message)) => errors.push(ScanError { area: "docker".into(), message }),
+            Err(_) => errors.push(crashed("docker")),
+        }
+        match tools.join() {
+            Ok(v) => items.extend(v),
+            Err(_) => errors.push(crashed("toolchains")),
+        }
+        match apps.join() {
+            Ok(v) => items.extend(v),
+            Err(_) => errors.push(crashed("apps")),
+        }
+        match sys.join() {
+            Ok(v) => items.extend(v),
+            Err(_) => errors.push(crashed("system")),
+        }
+    });
+
+    assign_ids(&mut items);
+    ScanResult { home: home.display().to_string(), os: std::env::consts::OS, items, disk: disk(home), errors }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_across_items_and_children() {
+        let mut parent = Item::new("projects", "project", "p", 0, crate::model::Risk::Safe, crate::model::Action::None);
+        parent.children = vec![
+            Item::new("projects", "turbo", "a", 1, crate::model::Risk::Safe, crate::model::Action::None),
+            Item::new("projects", "turbo", "b", 1, crate::model::Risk::Safe, crate::model::Action::None),
+        ];
+        let mut items = vec![parent, Item::new("trash", "trash", "Trash", 1, crate::model::Risk::Safe, crate::model::Action::None)];
+        assign_ids(&mut items);
+        let mut ids: Vec<&str> = items
+            .iter()
+            .flat_map(|i| std::iter::once(i).chain(i.children.iter()))
+            .map(|i| i.id.as_str())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 4);
+    }
+
+    #[test]
+    fn disk_reads_home_filesystem() {
+        let d = disk(&crate::util::home());
+        assert!(d.total > 0 && d.used + d.free <= d.total);
+    }
+
+    #[test]
+    fn area_progress_splits_bytes_by_risk() {
+        use crate::model::{Action, Progress, Risk};
+        let mut project = Item::new("projects", "project", "p", 30, Risk::Review, Action::None);
+        project.children = vec![
+            Item::new("projects", "turbo", ".turbo", 20, Risk::Safe, Action::None),
+            Item::new("projects", "active_projects", "node_modules", 10, Risk::Review, Action::None),
+        ];
+        let vol = Item::new("docker", "docker_volumes", "db", 5, Risk::Careful, Action::None);
+        assert_eq!(
+            area_done("projects", &[project, vol]),
+            Progress::Area { area: "projects".into(), size: 35, count: 3, safe: 20, review: 10, careful: 5 }
+        );
+    }
+
+    #[test]
+    fn ids_are_stable_across_scans_and_never_reused() {
+        use crate::model::{Action, Risk};
+        use std::path::Path;
+        let folder = |p: &str| Item::new("projects", "idle_projects", p, 1, Risk::Safe, Action::None).at(Path::new(p));
+        let scan = |paths: &[&str]| {
+            let mut project = Item::new("projects", "project", "p", 0, Risk::Safe, Action::None).at(Path::new("/h/p"));
+            project.children = paths.iter().map(|p| folder(p)).collect();
+            let vol = Item::new("docker", "docker_volumes", "db", 1, Risk::Careful, Action::None);
+            let mut items = vec![project, vol];
+            assign_ids(&mut items);
+            items
+        };
+        let before = scan(&["/h/p/a", "/h/p/b", "/h/p/c"]);
+        let after = scan(&["/h/p/b", "/h/p/c"]); // a was cleaned
+        let id_of = |items: &[Item], name: &str| {
+            items.iter().flat_map(|i| std::iter::once(i).chain(i.children.iter())).find(|i| i.name == name).map(|i| i.id.clone())
+        };
+        for name in ["/h/p/b", "/h/p/c", "db", "p"] {
+            assert_eq!(id_of(&before, name), id_of(&after, name), "{name} changed id");
+        }
+        let gone = id_of(&before, "/h/p/a").unwrap();
+        assert!(after.iter().flat_map(|i| std::iter::once(i).chain(i.children.iter())).all(|i| i.id != gone));
+    }
+}

@@ -1,0 +1,54 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  import { GROUPS } from './groups';
+  import { app, clean, leaves, sizeOf } from './store.svelte';
+  import { bytes } from './format';
+
+  let { ids }: { ids: string[] } = $props();
+  const chosen = $derived(leaves().filter((l) => ids.includes(l.id)));
+  const total = $derived(sizeOf(chosen));
+  const parents = $derived(new Map((app.result?.items ?? []).map((i) => [i.id, i])));
+  const apps = $derived(new Set(chosen.filter((l) => l.area === 'apps').map((l) => l.parent)));
+  const onlyApps = $derived(chosen.every((l) => l.area === 'apps'));
+  const rows = $derived.by(() => {
+    const m = new Map<string, number>();
+    for (const l of chosen) {
+      const k = l.area === 'apps' ? (parents.get(l.parent ?? '')?.name ?? 'App') : (GROUPS[l.group]?.label ?? 'Large files');
+      m.set(k, (m.get(k) ?? 0) + l.size);
+    }
+    return [...m].sort((a, b) => b[1] - a[1]);
+  });
+  const needsRoot = $derived(
+    chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
+  );
+  const steam = $derived(chosen.some((l) => l.group === 'app_part' && parents.get(l.parent ?? '')?.kind === 'steam'));
+  const toTrash = $derived(chosen.some((l) => l.area === 'large_files'));
+  const risky = $derived(chosen.some((l) => l.risk !== 'safe'));
+</script>
+
+<!-- No fade: WebKitGTK redraws all text under a fading full-window layer (flicker). -->
+<div class="scrim">
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="hd">
+      <h3 id="confirm-title">{onlyApps ? `Uninstall ${apps.size} ${apps.size === 1 ? 'app' : 'apps'}?` : `Clean ${bytes(total)}?`}</h3>
+      <p>
+        {onlyApps
+          ? `${bytes(total)} will be removed: the apps and the parts you ticked. Anything you did not tick stays.`
+          : risky
+          ? 'Some items you picked need a look. Check the list before you go on.'
+          : 'Everything below can be rebuilt or downloaded again. Your files in Documents, Pictures and Videos are never touched.'}
+      </p>
+    </div>
+    <ul>
+      {#each rows as [name, size] (name)}<li><span>{name}</span><span>{bytes(size)}</span></li>{/each}
+      <li><span>Total</span><span>{bytes(total)}</span></li>
+    </ul>
+    {#if needsRoot}<div class="hint"><Icon name="lock" />This needs your password. You will see one prompt.</div>{/if}
+    {#if steam}<div class="hint"><Icon name="alert" />Steam opens and asks you to confirm each game.</div>{/if}
+    {#if toTrash}<div class="hint"><Icon name="trash" />Large files go to the Trash. Empty the Trash to free the space.</div>{/if}
+    <div class="ft">
+      <button class="btn" onclick={() => (app.confirm = null)}>Cancel</button>
+      <button class="btn pri" onclick={() => clean(ids)}>{onlyApps ? 'Uninstall' : `Clean ${bytes(total)}`}</button>
+    </div>
+  </div>
+</div>

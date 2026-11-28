@@ -1,0 +1,249 @@
+use std::collections::HashSet;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+
+pub const GB: u64 = 1_000_000_000;
+
+/// Files looked at during the current scan, for the live counter.
+// ponytail: one process-wide counter; reset at scan start, so two scans at once would share it.
+pub static FILES: AtomicU64 = AtomicU64::new(0);
+
+pub fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").expect("HOME is not set"))
+}
+
+pub fn ago(days: u64) -> String {
+    match days {
+        0 => "today".into(),
+        1 => "1 day ago".into(),
+        n => format!("{n} days ago"),
+    }
+}
+
+pub fn days_since(t: SystemTime, now: SystemTime) -> u64 {
+    now.duration_since(t).map(|d| d.as_secs() / 86_400).unwrap_or(0)
+}
+
+pub fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+        .unwrap_or(false)
+}
+
+/// A pacman package name: lower-case letters, digits and `@._+-`, not starting with `-`.
+pub fn valid_pkg(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"@._+-".contains(&b))
+}
+
+/// Time limit for read-only commands during a scan.
+pub const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Run a program with an argument array, killing it after `limit`.
+/// A hung tool (stuck docker daemon, locked cache) can never freeze Sift.
+pub fn run_for(program: &str, args: &[&str], limit: Duration) -> Result<Output, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    // Read both pipes while waiting: a program whose output fills the pipe
+    // buffer would otherwise block forever.
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let err = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{program} timed out after {} s", limit.as_secs().max(1)));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(format!("{program}: {e}")),
+        }
+    };
+    Ok(Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
+/// Run a program with an argument array. Returns stdout when it exits 0 in time.
+pub fn output(program: &str, args: &[&str]) -> Option<String> {
+    let out = run_for(program, args, SCAN_TIMEOUT).ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Allocated bytes under `path`. Never follows symlinks. Files with more than one
+/// hard link are counted once per `seen` set (pnpm hard-links packages).
+/// Unreadable entries count as 0.
+pub fn dir_size(path: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else { return 0 };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_file() {
+        FILES.fetch_add(1, Ordering::Relaxed);
+        if meta.nlink() > 1 && !seen.lock().unwrap().insert((meta.dev(), meta.ino())) {
+            return 0;
+        }
+        return meta.blocks() * 512;
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    let mut total = meta.blocks() * 512;
+    if let Ok(rd) = fs::read_dir(path) {
+        for e in rd.flatten() {
+            total += dir_size(&e.path(), seen);
+        }
+    }
+    total
+}
+
+fn parse_size(text: &str, units: &[(&str, f64)]) -> u64 {
+    let s = text.trim();
+    let split = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(s.len());
+    let (num, unit) = s.split_at(split);
+    let Ok(n) = num.parse::<f64>() else { return 0 };
+    units
+        .iter()
+        .find(|(u, _)| *u == unit.trim())
+        .map(|(_, m)| (n * m).round() as u64)
+        .unwrap_or(0)
+}
+
+/// "10.44GB (63%)" -> bytes. Docker prints decimal units.
+pub fn parse_docker_size(s: &str) -> u64 {
+    let first = s.split_whitespace().next().unwrap_or("");
+    parse_size(
+        first,
+        &[("B", 1.0), ("kB", 1e3), ("KB", 1e3), ("MB", 1e6), ("GB", 1e9), ("TB", 1e12)],
+    )
+}
+
+/// "... take up 3.9G in the file system." -> bytes (binary units).
+pub fn parse_journal_usage(s: &str) -> u64 {
+    let Some(rest) = s.split("take up ").nth(1) else { return 0 };
+    let tok = rest.split_whitespace().next().unwrap_or("");
+    parse_size(
+        tok,
+        &[("B", 1.0), ("K", 1024.0), ("M", 1048576.0), ("G", 1073741824.0), ("T", 1099511627776.0)],
+    )
+}
+
+/// "431.10 MiB" -> bytes (pacman's binary units).
+pub fn parse_iec(s: &str) -> u64 {
+    parse_size(
+        s,
+        &[("B", 1.0), ("KiB", 1024.0), ("MiB", 1048576.0), ("GiB", 1073741824.0), ("TiB", 1099511627776.0)],
+    )
+}
+
+/// "... (disk space saved: 1.09 GiB)" -> bytes.
+pub fn parse_paccache_saved(s: &str) -> u64 {
+    let Some(rest) = s.split("disk space saved: ").nth(1) else { return 0 };
+    parse_iec(rest.split(')').next().unwrap_or(""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+    use std::fs;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    use std::sync::Mutex;
+
+    #[test]
+    fn parses_docker_sizes() {
+        assert_eq!(parse_docker_size("10.44GB (63%)"), 10_440_000_000);
+        assert_eq!(parse_docker_size("8.192kB"), 8_192);
+        assert_eq!(parse_docker_size("215.2MB"), 215_200_000);
+        assert_eq!(parse_docker_size("0B"), 0);
+        assert_eq!(parse_docker_size("N/A"), 0);
+    }
+
+    #[test]
+    fn parses_journal_usage() {
+        let s = "Archived and active journals take up 3.9G in the file system.";
+        assert_eq!(parse_journal_usage(s), (3.9f64 * 1073741824.0).round() as u64);
+        assert_eq!(parse_journal_usage("nonsense"), 0);
+    }
+
+    #[test]
+    fn parses_paccache_saved() {
+        let s = "==> finished dry run: 53 candidates (disk space saved: 1.09 GiB)";
+        assert_eq!(parse_paccache_saved(s), (1.09f64 * 1073741824.0).round() as u64);
+        assert_eq!(parse_paccache_saved("==> no candidate packages found for pruning"), 0);
+    }
+
+    #[test]
+    fn ago_reads_well() {
+        assert_eq!(ago(0), "today");
+        assert_eq!(ago(1), "1 day ago");
+        assert_eq!(ago(41), "41 days ago");
+    }
+
+    #[test]
+    fn dir_size_skips_symlinks_and_counts_hardlinks_once() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("d");
+        fs::create_dir(&d).unwrap();
+        fs::write(d.join("a"), vec![1u8; 100_000]).unwrap();
+        fs::hard_link(d.join("a"), d.join("b")).unwrap();
+        symlink(t.path(), d.join("loop")).unwrap(); // points back up: must not be followed
+        let seen = Mutex::new(HashSet::new());
+        let one = fs::metadata(d.join("a")).unwrap().blocks() * 512;
+        let dir = fs::symlink_metadata(&d).unwrap().blocks() * 512;
+        assert_eq!(dir_size(&d, &seen), one + dir);
+    }
+
+    #[test]
+    fn dir_size_survives_unreadable_dirs() {
+        let t = tempfile::tempdir().unwrap();
+        let locked = t.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("f"), b"x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let seen = Mutex::new(HashSet::new());
+        let _ = dir_size(t.path(), &seen); // must not panic
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn commands_are_stopped_after_their_time_limit() {
+        let t = std::time::Instant::now();
+        let r = run_for("sleep", &["5"], std::time::Duration::from_millis(200));
+        assert!(r.unwrap_err().contains("timed out"));
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        let ok = run_for("echo", &["hi"], std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(String::from_utf8_lossy(&ok.stdout).trim(), "hi");
+    }
+
+    #[test]
+    fn large_command_output_does_not_block() {
+        // More output than a pipe holds (64 KB): the runner must read while it waits.
+        let out = run_for("head", &["-c", "2000000", "/dev/zero"], std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(out.stdout.len(), 2_000_000);
+    }
+}

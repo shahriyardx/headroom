@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sift",
+  "version": "0.0.1",
+  "identifier": "dev.sift.cleaner",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Sift",
+        "width": 1120,
+        "height": 740,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "Find and clean what fills your disk",
+    "longDescription": "Sift scans your disk for developer junk (build folders, Docker, toolchain caches), app caches, logs and large files, explains why each item is safe, and uninstalls apps with their leftovers.",
+    "copyright": "MIT License",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "dmg": {
+        "windowSize": {
+          "width": 560,
+          "height": 360
+        },
+        "appPosition": {
+          "x": 150,
+          "y": 180
+        },
+        "applicationFolderPosition": {
+          "x": 410,
+          "y": 180
+        }
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ]
+      }
+    }
+  }
+}

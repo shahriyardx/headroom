@@ -1,0 +1,11 @@
+.superpowers/
+node_modules/
+dist/
+src-tauri/target/
+build/
+.svelte-kit/
+dist/
+
+# Private planning notes and mockups (contain local machine data)
+docs/superpowers/
+docs/mockups/

@@ -1,0 +1,407 @@
+use crate::model::{Action, CleanResult, Failure, Item, Step};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path};
+use crate::util::{run_for, valid_pkg};
+use std::time::Duration;
+
+/// Time limit for one cleaning command (docker prune can take a while).
+const CLEAN_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Last check before anything is deleted.
+pub fn guard(path: &Path, home: &Path) -> Result<(), String> {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("{} contains '..', not deleted", path.display()));
+    }
+    if !path.starts_with(home) || path == home {
+        return Err(format!("{} is outside your home folder, not deleted", path.display()));
+    }
+    let m = fs::symlink_metadata(path).map_err(|_| format!("{} no longer exists", path.display()))?;
+    if m.file_type().is_symlink() {
+        return Err(format!("{} is a link, not deleted", path.display()));
+    }
+    Ok(())
+}
+
+/// Last check before moving an app bundle to the Trash (macOS): an `.app`
+/// directly inside /Applications or ~/Applications, not a link, no `..`.
+pub fn guard_app(path: &Path, home: &Path) -> Result<(), String> {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("{} contains '..', not removed", path.display()));
+    }
+    if path.extension().is_none_or(|e| e != "app") {
+        return Err(format!("{} is not an app bundle, not removed", path.display()));
+    }
+    let parent = path.parent().unwrap_or(Path::new(""));
+    if parent != Path::new("/Applications") && parent != home.join("Applications") {
+        return Err(format!("{} is not in an Applications folder, not removed", path.display()));
+    }
+    let m = fs::symlink_metadata(path).map_err(|_| format!("{} no longer exists", path.display()))?;
+    if !m.is_dir() {
+        return Err(format!("{} is a link or a file, not removed", path.display()));
+    }
+    Ok(())
+}
+
+fn empty_dir(dir: &Path, home: &Path) -> Result<(), String> {
+    guard(dir, home)?;
+    let mut failed = 0;
+    for e in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        let p = e.path();
+        // file_type() does not follow links, so a symlinked dir is removed as a file (the link only).
+        let r = match e.file_type() {
+            Ok(t) if t.is_dir() => fs::remove_dir_all(&p),
+            _ => fs::remove_file(&p),
+        };
+        if r.is_err() {
+            failed += 1;
+        }
+    }
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!("{failed} entries in {} could not be deleted", dir.display()))
+    }
+}
+
+pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
+    match action {
+        Action::None => Ok(()),
+        Action::RemoveDir(p) => {
+            guard(p, home)?;
+            fs::remove_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))
+        }
+        Action::EmptyDirs(dirs) => {
+            for d in dirs.iter().filter(|d| d.exists()) {
+                empty_dir(d, home)?;
+            }
+            Ok(())
+        }
+        Action::Run(program, args) => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let out = run_for(program, &args, CLEAN_TIMEOUT)?;
+            if out.status.success() {
+                Ok(())
+            } else {
+                let err = String::from_utf8_lossy(&out.stderr);
+                Err(err.lines().last().unwrap_or("command failed").to_string())
+            }
+        }
+        Action::TrashFile(p) => {
+            guard(p, home)?;
+            trash::delete(p).map_err(|e| e.to_string())
+        }
+        Action::RemoveFiles(files) => {
+            for f in files {
+                guard(f, home)?;
+                let is_dir = fs::symlink_metadata(f).map(|m| m.is_dir()).unwrap_or(false);
+                let r = if is_dir { fs::remove_dir_all(f) } else { fs::remove_file(f) };
+                r.map_err(|e| format!("{}: {e}", f.display()))?;
+            }
+            Ok(())
+        }
+        Action::TrashPaths(paths) => {
+            for p in paths {
+                guard(p, home)?;
+                trash::delete(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+            Ok(())
+        }
+        Action::TrashApp(p) => {
+            guard_app(p, home)?;
+            trash::delete(p).map_err(|e| format!("{e}. If it needs admin rights, drag it to the Trash in Finder."))
+        }
+        Action::Root(_) | Action::Pacman(_) => Err("root commands run as one batch".into()),
+    }
+}
+
+fn report(res: &mut CleanResult, it: &Item, r: Result<(), String>, progress: &dyn Fn(&str, Step)) {
+    match r {
+        Ok(()) => {
+            res.freed += it.size;
+            progress(&it.id, Step::Ok);
+        }
+        Err(message) => {
+            res.failed.push(Failure { id: it.id.clone(), name: it.name.clone(), message });
+            progress(&it.id, Step::Fail);
+        }
+    }
+}
+
+/// Arguments for `pkexec`: one `sh -c` running the fixed commands, then
+/// `pacman -Rns` on the packages. Package names are positional arguments
+/// (`"$@"`), never part of the script text.
+pub fn root_command(fixed: &[&str], pkgs: &[String]) -> Result<Vec<String>, String> {
+    if let Some(bad) = pkgs.iter().find(|p| !valid_pkg(p)) {
+        return Err(format!("refusing package name {bad:?}"));
+    }
+    let mut parts: Vec<String> = fixed.iter().map(|c| c.to_string()).collect();
+    if !pkgs.is_empty() {
+        // -Rn, not -Rns: never take other packages along without showing them.
+        parts.push(r#"pacman -Rn --noconfirm "$@""#.into());
+    }
+    let mut args = vec!["sh".to_string(), "-c".into(), parts.join(" && ")];
+    if !pkgs.is_empty() {
+        args.push("sh".into());
+        args.extend(pkgs.iter().cloned());
+    }
+    Ok(args)
+}
+
+/// Clean the items whose ids were picked. Failures never stop the run.
+/// Root commands run together in one pkexec call, so there is one password prompt.
+pub fn clean(items: &[Item], ids: &[String], home: &Path, progress: &dyn Fn(&str, Step)) -> CleanResult {
+    clean_with(items, ids, home, progress, &|args| {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        // Generous limit: the user has to type a password first.
+        let o = run_for("pkexec", &args, CLEAN_TIMEOUT)?;
+        if o.status.success() { Ok(()) } else { Err("Password prompt was cancelled or the command failed".to_string()) }
+    })
+}
+
+/// `clean` with the root runner passed in, so the order of work can be tested.
+///
+/// Order: the root batch first (it may be cancelled), then app parts, then the
+/// rest. An app's leftovers are kept when its App part was picked but failed,
+/// so a cancelled password never leaves an installed app without its data.
+pub fn clean_with(
+    items: &[Item],
+    ids: &[String],
+    home: &Path,
+    progress: &dyn Fn(&str, Step),
+    run_root: &dyn Fn(&[String]) -> Result<(), String>,
+) -> CleanResult {
+    let parent: HashMap<&str, &Item> = items.iter().flat_map(|p| p.children.iter().map(move |c| (c.id.as_str(), p))).collect();
+    let mut chosen: Vec<&Item> = items
+        .iter()
+        .flat_map(|i| std::iter::once(i).chain(i.children.iter()))
+        .filter(|i| i.action != Action::None && ids.contains(&i.id))
+        .collect();
+    let mut res = CleanResult::default();
+    let mut failed_apps: HashSet<&str> = HashSet::new();
+
+    // Locked apps are refused here too, not only in the UI.
+    chosen.retain(|it| {
+        let locked = parent.get(it.id.as_str()).is_some_and(|p| p.locked);
+        if locked {
+            progress(&it.id, Step::Start);
+            report(&mut res, it, Err("Locked: Sift will not remove it".into()), progress);
+        }
+        !locked
+    });
+
+    let (root, mut user): (Vec<&Item>, Vec<&Item>) =
+        chosen.into_iter().partition(|i| matches!(i.action, Action::Root(_) | Action::Pacman(_)));
+    if !root.is_empty() {
+        for it in &root {
+            progress(&it.id, Step::Start);
+        }
+        let fixed: Vec<&str> = root.iter().filter_map(|i| match i.action { Action::Root(c) => Some(c), _ => None }).collect();
+        let pkgs: Vec<String> = root
+            .iter()
+            .filter_map(|i| match &i.action { Action::Pacman(p) => Some(p.clone()), _ => None })
+            .flatten()
+            .collect();
+        let r = root_command(&fixed, &pkgs).and_then(|args| run_root(&args));
+        for it in root {
+            if r.is_err() && it.group == "app_part" {
+                if let Some(p) = parent.get(it.id.as_str()) {
+                    failed_apps.insert(p.id.as_str());
+                }
+            }
+            report(&mut res, it, r.clone(), progress);
+        }
+    }
+
+    // App parts before leftovers, so a failed removal can keep the leftovers.
+    user.sort_by_key(|i| i.group != "app_part");
+    for it in user {
+        progress(&it.id, Step::Start);
+        let app = parent.get(it.id.as_str()).map(|p| p.id.as_str());
+        if it.group != "app_part" && app.is_some_and(|a| failed_apps.contains(a)) {
+            report(&mut res, it, Err("Kept because the app itself could not be removed".into()), progress);
+            continue;
+        }
+        let r = run_action(&it.action, home);
+        if r.is_err() && it.group == "app_part" {
+            if let Some(a) = app {
+                failed_apps.insert(a);
+            }
+        }
+        report(&mut res, it, r, progress);
+    }
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Risk;
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+
+    fn setup() -> (tempfile::TempDir, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        fs::create_dir(&home).unwrap();
+        (t, home)
+    }
+
+    #[test]
+    fn guard_refuses_unsafe_paths() {
+        let (t, home) = setup();
+        let outside = t.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        assert!(guard(&outside, &home).unwrap_err().contains("outside"));
+        assert!(guard(&home, &home).is_err());
+        assert!(guard(&home.join("a/../../outside"), &home).is_err());
+        symlink(&outside, home.join("link")).unwrap();
+        assert!(guard(&home.join("link"), &home).unwrap_err().contains("link"));
+        assert!(guard(&home.join("gone"), &home).unwrap_err().contains("no longer exists"));
+        fs::create_dir(home.join("ok")).unwrap();
+        assert!(guard(&home.join("ok"), &home).is_ok());
+    }
+
+    #[test]
+    fn remove_dir_and_empty_dirs() {
+        let (_t, home) = setup();
+        fs::create_dir_all(home.join("p/node_modules/x")).unwrap();
+        run_action(&Action::RemoveDir(home.join("p/node_modules")), &home).unwrap();
+        assert!(!home.join("p/node_modules").exists());
+
+        fs::create_dir_all(home.join("keep")).unwrap();
+        fs::write(home.join("keep/precious"), "x").unwrap();
+        fs::create_dir_all(home.join("cache/sub")).unwrap();
+        fs::write(home.join("cache/file"), "x").unwrap();
+        symlink(home.join("keep"), home.join("cache/link")).unwrap();
+        run_action(&Action::EmptyDirs(vec![home.join("cache")]), &home).unwrap();
+        assert!(home.join("cache").is_dir());
+        assert_eq!(fs::read_dir(home.join("cache")).unwrap().count(), 0);
+        assert!(home.join("keep/precious").exists(), "symlink target must survive");
+    }
+
+    #[test]
+    fn run_passes_arguments_without_a_shell() {
+        let (_t, home) = setup();
+        fs::create_dir(home.join("y")).unwrap();
+        let weird = home.join("x; rm -rf y");
+        run_action(&Action::Run("touch".into(), vec![weird.display().to_string()]), &home).unwrap();
+        assert!(weird.exists());
+        assert!(home.join("y").exists());
+    }
+
+    fn item(id: &str, size: u64, action: Action) -> Item {
+        let mut it = Item::new("projects", "idle_projects", id, size, Risk::Safe, action);
+        it.id = id.into();
+        it
+    }
+
+    #[test]
+    fn clean_continues_after_a_failure_and_only_touches_selected() {
+        let (_t, home) = setup();
+        fs::create_dir_all(home.join("a")).unwrap();
+        fs::create_dir_all(home.join("c")).unwrap();
+        let mut project = item("p", 0, Action::None);
+        project.children = vec![item("1", 10, Action::RemoveDir(home.join("a"))), item("2", 5, Action::RemoveDir(home.join("gone")))];
+        let items = vec![project, item("3", 7, Action::RemoveDir(home.join("c")))];
+
+        let r = clean(&items, &["1".into(), "2".into()], &home, &|_, _| {});
+        assert_eq!(r.freed, 10);
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(r.failed[0].id, "2");
+        assert!(r.failed[0].message.contains("no longer exists"));
+        assert!(!home.join("a").exists());
+        assert!(home.join("c").exists(), "unselected item must stay");
+    }
+
+    #[test]
+    fn clean_reports_start_then_result_for_each_item() {
+        let (_t, home) = setup();
+        fs::create_dir_all(home.join("a")).unwrap();
+        let items = vec![item("1", 10, Action::RemoveDir(home.join("a"))), item("2", 5, Action::RemoveDir(home.join("gone")))];
+        let steps = std::cell::RefCell::new(vec![]);
+        clean(&items, &["1".into(), "2".into()], &home, &|id, step| steps.borrow_mut().push((id.to_string(), step)));
+        assert_eq!(
+            steps.into_inner(),
+            vec![("1".into(), Step::Start), ("1".into(), Step::Ok), ("2".into(), Step::Start), ("2".into(), Step::Fail)]
+        );
+    }
+
+    #[test]
+    fn remove_files_honours_guard() {
+        let (t, home) = setup();
+        fs::write(home.join("app.AppImage"), "x").unwrap();
+        fs::write(home.join("app.desktop"), "x").unwrap();
+        run_action(&Action::RemoveFiles(vec![home.join("app.AppImage"), home.join("app.desktop")]), &home).unwrap();
+        assert!(!home.join("app.AppImage").exists() && !home.join("app.desktop").exists());
+        let outside = t.path().join("outside.desktop");
+        fs::write(&outside, "x").unwrap();
+        assert!(run_action(&Action::RemoveFiles(vec![outside.clone()]), &home).is_err());
+        assert!(outside.exists());
+    }
+
+    #[test]
+    fn root_command_passes_packages_as_separate_args() {
+        let args = root_command(&["paccache -rk2"], &["chromium".into(), "signal-desktop".into()]).unwrap();
+        assert_eq!(args[0], "sh");
+        assert_eq!(args[1], "-c");
+        assert!(args[2].contains("paccache -rk2") && args[2].contains(r#"pacman -Rn --noconfirm "$@""#));
+        assert_eq!(&args[3..], &["sh", "chromium", "signal-desktop"]);
+        let only_fixed = root_command(&["journalctl --vacuum-size=200M"], &[]).unwrap();
+        assert_eq!(only_fixed, vec!["sh", "-c", "journalctl --vacuum-size=200M"]);
+    }
+
+    #[test]
+    fn root_command_rejects_bad_package_names() {
+        assert!(root_command(&[], &["ok-name".into(), "evil; rm -rf /".into()]).is_err());
+        assert!(root_command(&[], &["-Syu".into()]).is_err());
+    }
+
+    #[test]
+    fn guard_app_allows_only_app_bundles_in_applications_folders() {
+        let (t, home) = setup();
+        let apps = home.join("Applications");
+        fs::create_dir_all(apps.join("Spotify.app/Contents")).unwrap();
+        assert!(guard_app(&apps.join("Spotify.app"), &home).is_ok());
+        fs::create_dir_all(apps.join("notes")).unwrap();
+        assert!(guard_app(&apps.join("notes"), &home).is_err(), "not an .app");
+        fs::create_dir_all(home.join("Other/X.app")).unwrap();
+        assert!(guard_app(&home.join("Other/X.app"), &home).is_err(), "not in an Applications folder");
+        assert!(guard_app(&apps.join("../Applications/Spotify.app"), &home).is_err());
+        fs::create_dir_all(t.path().join("real.app")).unwrap();
+        symlink(t.path().join("real.app"), apps.join("Link.app")).unwrap();
+        assert!(guard_app(&apps.join("Link.app"), &home).is_err(), "symlink");
+        assert!(guard_app(Path::new("/etc/Evil.app"), &home).is_err());
+    }
+
+    #[test]
+    fn leftovers_stay_when_the_app_itself_was_not_removed() {
+        let (_t, home) = setup();
+        fs::create_dir_all(home.join(".config/chrome")).unwrap();
+        let mut app = item("apps:app:/x", 0, Action::None);
+        let mut part = item("apps:app_part:/x", 100, Action::Pacman(vec!["google-chrome".into()]));
+        part.group = "app_part";
+        let mut data = item("apps:app_data:/x", 50, Action::RemoveDir(home.join(".config/chrome")));
+        data.group = "app_data";
+        app.children = vec![part, data];
+        // The password prompt is cancelled.
+        let r = clean_with(&[app], &["apps:app_part:/x".into(), "apps:app_data:/x".into()], &home, &|_, _| {}, &|_| Err("cancelled".into()));
+        assert_eq!(r.freed, 0);
+        assert_eq!(r.failed.len(), 2);
+        assert!(home.join(".config/chrome").exists(), "profile must survive a failed uninstall");
+    }
+
+    #[test]
+    fn locked_apps_are_never_touched() {
+        let (_t, home) = setup();
+        fs::create_dir_all(home.join(".config/nvim")).unwrap();
+        let mut app = item("apps:app:/n", 0, Action::None);
+        app.locked = true;
+        let mut data = item("apps:app_data:/n", 50, Action::RemoveDir(home.join(".config/nvim")));
+        data.group = "app_data";
+        app.children = vec![data];
+        let r = clean_with(&[app], &["apps:app_data:/n".into()], &home, &|_, _| {}, &|_| Ok(()));
+        assert_eq!(r.failed.len(), 1);
+        assert!(home.join(".config/nvim").exists());
+    }
+}

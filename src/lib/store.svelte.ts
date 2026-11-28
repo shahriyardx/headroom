@@ -1,0 +1,149 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { SvelteSet } from 'svelte/reactivity';
+import type { CleanResult, Item, Job, Progress, ScanResult, Step } from './types';
+
+export const app = $state({
+  view: 'overview',
+  result: null as ScanResult | null,
+  scannedAt: '',
+  scanning: false,
+  /** Rescan without the scanning screen (after a clean). */
+  quiet: false,
+  /** Keep the finished scanning screen up for a moment before the results. */
+  reveal: false,
+  started: 0,
+  scanSecs: 0,
+  areas: {} as Record<string, Extract<Progress, { kind: 'area' }>>,
+  files: 0,
+  path: '',
+  job: null as Job | null,
+  /** Ticked leaf ids (project folders and every non-project item). */
+  selected: new SvelteSet<string>(),
+  open: null as string | null,
+  /** Leaf ids waiting in the Confirm dialog. */
+  confirm: null as string[] | null,
+  last: null as CleanResult | null,
+  error: '',
+});
+
+export const inArea = (area: string): Item[] => app.result?.items.filter((i) => i.area === area) ?? [];
+
+export const leafIds = (item: Item): string[] => (item.children.length ? item.children.map((c) => c.id) : [item.id]);
+
+export function leaves(): Item[] {
+  return (app.result?.items ?? []).flatMap((i) =>
+    i.children.length ? i.children.map((c) => ({ ...c, parent: i.id })) : [i],
+  );
+}
+
+export const sizeOf = (list: Item[]) => list.reduce((s, i) => s + i.size, 0);
+
+export const selectedLeaves = () => leaves().filter((l) => app.selected.has(l.id));
+
+export function tick(ids: string[]): 'on' | 'off' | 'mix' {
+  const n = ids.filter((id) => app.selected.has(id)).length;
+  return n === 0 ? 'off' : n === ids.length ? 'on' : 'mix';
+}
+
+export function toggle(ids: string[]) {
+  const on = tick(ids) !== 'on';
+  for (const id of ids) {
+    if (on) app.selected.add(id);
+    else app.selected.delete(id);
+  }
+}
+
+export function clear(ids: string[]) {
+  for (const id of ids) app.selected.delete(id);
+}
+
+export async function scan(quiet = false) {
+  if (app.scanning) return;
+  // A dialog opened on the old results must not survive into the new ones.
+  Object.assign(app, { scanning: true, quiet, confirm: null, areas: {}, files: 0, path: '', error: '', started: Date.now() });
+  const stop = await listen<Progress>('scan-progress', (e) => {
+    const p = e.payload;
+    if (p.kind === 'tick') {
+      app.files = p.files;
+      app.path = p.path;
+    } else app.areas[p.area] = p;
+  });
+  try {
+    const r = await invoke<ScanResult>('scan');
+    app.result = r;
+    app.selected.clear();
+    for (const l of leaves()) if (l.selected) app.selected.add(l.id);
+    app.scannedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    app.scanSecs = (Date.now() - app.started) / 1000;
+    if (!quiet) app.reveal = true;
+  } catch (e) {
+    app.error = String(e);
+  } finally {
+    stop();
+    app.scanning = false;
+    app.quiet = false;
+  }
+}
+
+/** Clean in the background. The UI stays usable; rows and the activity bar follow `app.job`. */
+export async function clean(ids: string[]) {
+  const chosen = leaves().filter((l) => ids.includes(l.id));
+  app.confirm = null;
+  app.job = {
+    ids,
+    names: Object.fromEntries(chosen.map((l) => [l.id, l.name])),
+    sizes: Object.fromEntries(chosen.map((l) => [l.id, l.size])),
+    total: sizeOf(chosen),
+    steps: {},
+    current: '',
+    freed: 0,
+    done: false,
+    secs: 0,
+    started: Date.now(),
+  };
+  const job = app.job;
+  const stop = await listen<[string, Step]>('clean-progress', (e) => {
+    const [id, step] = e.payload;
+    job.steps[id] = step;
+    if (step === 'start') job.current = job.names[id] ?? '';
+    if (step === 'ok') job.freed += job.sizes[id] ?? 0;
+  });
+  try {
+    const r = await invoke<CleanResult>('clean', { ids });
+    job.freed = r.freed;
+    if (r.failed.length) app.last = r;
+  } catch (e) {
+    app.last = { freed: job.freed, failed: [{ id: '', name: 'Clean', message: String(e) }] };
+  } finally {
+    stop();
+    job.done = true;
+    job.secs = (Date.now() - job.started) / 1000;
+  }
+  await scan(true);
+  setTimeout(() => {
+    if (app.job === job) app.job = null;
+  }, 3500);
+}
+
+/** Cleaning state of a row: null when the row is not part of the running job. */
+export function jobState(ids: string[]): null | 'queued' | 'work' | 'ok' | 'fail' {
+  const job = app.job;
+  if (!job || !ids.some((id) => job.ids.includes(id))) return null;
+  const steps = ids.map((id) => job.steps[id]);
+  if (steps.includes('start')) return 'work';
+  if (steps.every((s) => s === 'ok' || s === 'fail')) return steps.includes('fail') ? 'fail' : 'ok';
+  return 'queued';
+}
+
+export const cleaning = () => !!app.job && !app.job.done;
+
+/** True while cleaning, or while a scan may still change what ids point at. */
+export const busy = () => (!!app.job && !app.job.done) || app.scanning;
+
+export async function ignore(item: Item) {
+  if (!item.path || !app.result) return;
+  await invoke('ignore_project', { path: item.path });
+  clear(leafIds(item));
+  app.result.items = app.result.items.filter((i) => i.id !== item.id);
+}

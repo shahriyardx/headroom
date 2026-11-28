@@ -1,0 +1,51 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  import { AREAS } from './groups';
+  import { app, inArea, selectedLeaves, sizeOf } from './store.svelte';
+
+  const live = $derived(app.scanning && !app.quiet);
+  const areaSize = (key: string) => (live ? app.areas[key]?.size : app.result ? sizeOf(inArea(key)) : undefined);
+  const appCount = $derived(inArea('apps').length);
+  import { bytes, pct } from './format';
+
+  // Sliding highlight behind the active item.
+  let buttons: HTMLButtonElement[] = $state([]);
+  let pill = $state({ y: 0, h: 0, ready: false });
+  $effect(() => {
+    const el = buttons[AREAS.findIndex((a) => a.key === app.view)];
+    if (el) pill = { y: el.offsetTop, h: el.offsetHeight, ready: pill.ready || el.offsetHeight > 0 };
+  });
+
+  const disk = $derived(app.result?.disk);
+  const job = $derived(app.job);
+  const chosen = $derived(job ? job.total - job.freed : sizeOf(selectedLeaves().filter((l) => l.area !== 'apps')));
+  const free = $derived(disk ? disk.free + (job && !job.done ? job.freed : 0) : 0);
+</script>
+
+<aside class="side">
+  <i class="nav-pill" class:ready={pill.ready} style:transform="translateY({pill.y}px)" style:height="{pill.h}px"></i>
+  <div class="brand"><div class="mark"><i></i></div>Sift</div>
+  {#each AREAS as a, i (a.key)}
+    {#if a.section && a.section !== AREAS[i - 1]?.section}<div class="grp">{a.section}</div>{/if}
+    <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} onclick={() => { app.view = a.key; app.open = null; }}>
+      <Icon name={a.icon} />{a.label}
+      {#if a.key === 'apps'}
+        <span class="sz" class:hide={!app.result || live}>{appCount}</span>
+      {:else if a.key !== 'overview'}
+        {@const size = areaSize(a.key)}
+        <span class="sz" class:hide={size === undefined}>{size === undefined ? '' : bytes(size)}</span>
+      {/if}
+    </button>
+  {/each}
+  {#if disk}
+    {@const used = disk.used - (free - disk.free)}
+    <div class="disk">
+      <div class="disk-head"><span>Disk</span><span class="mono">{Math.round(pct(used, disk.total))}% used</span></div>
+      <div class="disk-bar">
+        <i class="disk-used" style:width="{pct(used - chosen, disk.total)}%"></i>
+        <i class="disk-sel" style:width="{pct(chosen, disk.total)}%"></i>
+      </div>
+      <div class="disk-foot mono">{bytes(free)} free of {bytes(disk.total)}</div>
+    </div>
+  {/if}
+</aside>
