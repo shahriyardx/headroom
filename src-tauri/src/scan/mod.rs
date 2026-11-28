@@ -5,6 +5,7 @@ pub mod toolchains;
 
 use crate::config::Config;
 use crate::model::{Disk, Item, Progress, Risk, ScanError, ScanResult};
+#[allow(unused_imports)]
 use crate::util::{output, FILES};
 use std::sync::atomic::Ordering;
 use std::collections::HashSet;
@@ -14,8 +15,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
+/// Disk size, used and free for the home folder's disk.
+#[cfg(windows)]
+pub fn disk(home: &Path) -> Disk {
+    crate::win::disk(home).map(|(total, free)| Disk { total, used: total.saturating_sub(free), free }).unwrap_or_default()
+}
+
 /// Disk size, used and free for the home folder's disk. `df -kP` works the
 /// same on Linux and macOS (POSIX output, 1 KB blocks).
+#[cfg(not(windows))]
 pub fn disk(home: &Path) -> Disk {
     let Some(out) = output("df", &["-kP", &home.to_string_lossy()]) else {
         return Disk::default();
@@ -36,7 +44,7 @@ pub fn disk(home: &Path) -> Disk {
 }
 
 /// Working folders of running processes (for "an app is running in this folder").
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn process_cwds() -> Vec<PathBuf> {
     fs::read_dir("/proc")
         .map(|rd| {
@@ -57,6 +65,12 @@ fn process_cwds() -> Vec<PathBuf> {
         .filter_map(|l| l.strip_prefix('n'))
         .map(PathBuf::from)
         .collect()
+}
+
+/// Windows has no cheap way to read another process's working folder.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn process_cwds() -> Vec<PathBuf> {
+    vec![]
 }
 
 /// Ids come from what an item is (area, group, and its path or name), never from
@@ -140,7 +154,9 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             let v = crate::apps::linux::scan(home, &seen);
             #[cfg(target_os = "macos")]
             let v = crate::apps::macos::scan(home, &seen);
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            #[cfg(windows)]
+            let v = crate::apps::windows::scan(home, &seen);
+            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
             let v: Vec<Item> = vec![];
             done("apps", &v);
             v

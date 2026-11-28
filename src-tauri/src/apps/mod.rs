@@ -6,6 +6,8 @@
 pub mod linux;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
+#[cfg(any(windows, test))]
+pub mod windows;
 
 use crate::model::{Action, Item, Reason, Risk};
 use crate::util::dir_size;

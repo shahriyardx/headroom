@@ -16,7 +16,7 @@ pub fn logs_item(usage: &str) -> Option<Item> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn scan_logs(_home: &Path, _seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
     logs_item(&output("journalctl", &["--disk-usage"])?)
 }
@@ -46,7 +46,26 @@ pub fn packages_item(dry_run: &str) -> Option<Item> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: memory dumps apps leave when they crash.
+#[cfg(windows)]
+pub fn scan_logs(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
+    let dir = home.join(r"AppData\Local\CrashDumps");
+    let size = dir_size(&dir, seen);
+    (size >= 1_000_000).then(|| {
+        Item::new("logs", "logs", "Crash dumps", size, Risk::Safe, Action::EmptyDirs(vec![dir.clone()]))
+            .at(&dir)
+            .meta("Memory dumps from apps that crashed")
+            .why(vec![Reason::ok("Only useful to debug old crashes")])
+    })
+}
+
+/// Windows has no package cache Sift cleans.
+#[cfg(windows)]
+pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
     if !on_path("paccache") {
         return None;
@@ -70,6 +89,18 @@ pub fn scan_packages(seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
     })
 }
 
+/// Windows: the Recycle Bins of all drives.
+#[cfg(windows)]
+pub fn scan_trash(_home: &Path, _seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
+    let (size, count) = crate::win::recycle_bin()?;
+    (size >= 1_000_000).then(|| {
+        Item::new("trash", "trash", "Recycle Bin", size, Risk::Safe, Action::EmptyRecycleBin)
+            .meta(format!("{count} deleted item{}", if count == 1 { "" } else { "s" }))
+            .why(vec![Reason::ok("You already deleted these files")])
+    })
+}
+
+#[cfg(not(windows))]
 pub fn scan_trash(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
     #[cfg(target_os = "macos")]
     let (base, dirs) = (home.join(".Trash"), vec![home.join(".Trash")]);

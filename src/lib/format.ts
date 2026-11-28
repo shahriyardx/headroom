@@ -12,10 +12,13 @@ export const pct = (a: number, b: number) => (b > 0 ? Math.max(0, (a / b) * 100)
 
 function short(path: string, home: string) {
   if (path === home) return '~';
-  return path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
+  return path.startsWith(home + '/') || path.startsWith(home + '\\') ? '~' + path.slice(home.length) : path;
 }
 
-const dirname = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
+const dirname = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))) || '/';
+
+/** A home folder at the start of a path becomes ~ (Linux, macOS and Windows). */
+export const tilde = (p: string) => p.replace(/^\/home\/[^/]+|^\/Users\/[^/]+|^[A-Za-z]:\\Users\\[^\\]+/, '~');
 
 /** Path shown under a row name: the parent folder for projects and files, else the path itself. */
 export function where(item: Item, home: string): string {

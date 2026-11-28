@@ -5,6 +5,8 @@ pub mod model;
 pub mod rules;
 pub mod scan;
 pub mod util;
+#[cfg(windows)]
+pub mod win;
 
 use model::{CleanResult, Item, ScanResult};
 use std::path::Path;

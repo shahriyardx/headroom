@@ -22,6 +22,7 @@ All builds are made locally. There is no CI.
 
 - Linux: `./build-linux.sh` makes an AppImage and a `.deb` in `dist/release`.
 - macOS: `./build-mac.sh` makes a universal `.dmg` in `dist/release`. It must run on a Mac. Add `--upload` to attach the `.dmg` to the GitHub release of the current version.
+- Windows: `./build-windows.sh` makes a setup `.exe` in `dist/release`. It runs on Linux and cross-compiles with [cargo-xwin](https://github.com/rust-cross/cargo-xwin). It needs the `x86_64-pc-windows-msvc` Rust target, `cargo-xwin`, clang, lld, llvm and `makensis`.
 
 The version is set in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
 

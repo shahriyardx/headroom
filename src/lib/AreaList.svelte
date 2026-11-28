@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { AREAS } from './groups';
+  import { AREAS, TRASH } from './groups';
   import { app, busy, clear, ignore, inArea, jobState, leafIds, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import Empty from './Empty.svelte';
@@ -116,7 +116,7 @@
   <div class="r">
     <button class="btn quiet" disabled={busy()} onclick={() => clear(allLeaves.map((l) => l.id))}>Clear selection</button>
     <button class="btn pri" disabled={!chosen.length || busy()} onclick={() => (app.confirm = chosen.map((l) => l.id))}>
-      {area === 'large_files' ? `Move ${bytes(sizeOf(chosen))} to Trash` : `Delete ${bytes(sizeOf(chosen))}`}
+      {area === 'large_files' ? `Move ${bytes(sizeOf(chosen))} to ${TRASH}` : `Delete ${bytes(sizeOf(chosen))}`}
     </button>
   </div>
 </div>

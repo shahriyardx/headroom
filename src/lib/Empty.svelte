@@ -29,7 +29,14 @@
     packages: ['No old downloads', 'Old Homebrew downloads and versions show up here.', 'Homebrew cache'],
     apps: ['No apps found', 'Apps in /Applications show up here.', '/Applications'],
   };
-  const copy = $derived((app.result?.os === 'macos' ? MAC[area] : undefined) ?? COPY[area] ?? ['Nothing here', 'Nothing to clean.', '~']);
+  const WIN: Record<string, [string, string, string]> = {
+    toolchains: ['Developer caches are small', 'npm, pnpm, yarn, bun, pip, uv, Go, Cargo, Gradle and NuGet caches show up here.', '~\\AppData'],
+    app_caches: ['App caches are small', 'Cache folders inside your apps\' AppData folders show up here.', '~\\AppData'],
+    logs: ['No crash dumps', 'Memory dumps from apps that crashed show up here.', '~\\AppData\\Local\\CrashDumps'],
+    trash: ['Recycle Bin is empty', 'Files you delete in File Explorer show up here.', 'Recycle Bin'],
+    apps: ['No apps found', 'Apps from Apps & features show up here.', 'Installed apps'],
+  };
+  const copy = $derived((app.result?.os === 'macos' ? MAC[area] : app.result?.os === 'windows' ? WIN[area] : undefined) ?? COPY[area] ?? ['Nothing here', 'Nothing to clean.', '~']);
   const icon = $derived(kind === 'clean' ? 'check' : kind === 'error' ? 'alert' : 'search');
 
   // A few dots on the outer two rings, at fixed angles (percent of the orbit box).

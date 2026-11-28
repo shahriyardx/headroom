@@ -27,11 +27,12 @@ pub fn fact_reasons(f: &Facts) -> Vec<Reason> {
             Reason::ok("No unsaved changes in git")
         });
     }
-    r.push(if f.in_use {
-        Reason::bad("An app is running in this folder")
-    } else {
-        Reason::ok("No running app uses this folder")
-    });
+    if f.in_use {
+        r.push(Reason::bad("An app is running in this folder"));
+    } else if cfg!(not(windows)) {
+        // Windows cannot tell which folders running apps use, so it makes no claim.
+        r.push(Reason::ok("No running app uses this folder"));
+    }
     r
 }
 

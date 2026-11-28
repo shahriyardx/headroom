@@ -4,11 +4,12 @@
   import { cubicOut } from 'svelte/easing';
   import Icon from './Icon.svelte';
   import { app, scan } from './store.svelte';
-  import { bytes } from './format';
+  import { bytes, tilde } from './format';
+  import { IS_WINDOWS } from './groups';
 
   // One ring per scanner, inner to outer. Logs, Trash and Packages share a ring.
   const RINGS = [
-    { key: 'system', label: 'Logs, Trash, Packages', icon: 'log', areas: ['logs', 'trash', 'packages'] },
+    { key: 'system', label: IS_WINDOWS ? 'Crash dumps, Recycle Bin' : 'Logs, Trash, Packages', icon: 'log', areas: ['logs', 'trash', 'packages'] },
     { key: 'toolchains', label: 'Toolchains', icon: 'wrench', areas: ['toolchains'] },
     { key: 'app_caches', label: 'App caches', icon: 'globe', areas: ['app_caches'] },
     { key: 'projects', label: 'Projects', icon: 'folder', areas: ['projects'] },
@@ -89,7 +90,7 @@
       .filter(([, b]) => b > 0)
       .map(([k, b]) => `${k}: ${bytes(b)}`)
       .join('  ·  ');
-  const short = (p: string) => p.replace(/^\/home\/[^/]+/, '~');
+  const short = tilde;
 </script>
 
 <div class="top" data-tauri-drag-region>

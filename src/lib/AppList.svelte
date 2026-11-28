@@ -11,7 +11,7 @@
   const PACKAGE_KINDS = ['package', 'aur', 'flatpak', 'snap', 'hand'];
   const TAG: Record<string, string> = {
     package: 'pacman', aur: 'AUR', flatpak: 'Flatpak', snap: 'Snap', appimage: 'AppImage', web: 'Web app', steam: 'Steam game', hand: 'Installed by hand',
-    mac: 'App', appstore: 'App Store',
+    mac: 'App', appstore: 'App Store', win: 'App',
   };
 
   let query = $state('');
@@ -67,12 +67,12 @@
 
 <div class="top" data-tauri-drag-region>
   <h2><span class="crumb">Apps /</span> Uninstaller</h2>
-  <div class="r">{items.length} apps{#if app.result?.os !== 'macos'} · {counts.packages} packages, {counts.web} web apps, {counts.appimage} AppImages{/if}</div>
+  <div class="r">{items.length} apps{#if app.result?.os === 'linux'} · {counts.packages} packages, {counts.web} web apps, {counts.appimage} AppImages{/if}</div>
 </div>
 {#if items.length}
   <div class="tools">
     <label class="search"><Icon name="search" /><input placeholder="Filter apps" bind:value={query} /></label>
-    <div class="seg" class:hidden={app.result?.os === 'macos'}>
+    <div class="seg" class:hidden={app.result?.os !== 'linux'}>
       {#each FILTERS as [key, label] (key)}
         <button class:on={filter === key} onclick={() => (filter = key)}>{label}</button>
       {/each}

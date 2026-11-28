@@ -38,6 +38,11 @@
     "shortDescription": "Find and clean what fills your disk",
     "longDescription": "Sift scans your disk for developer junk (build folders, Docker, toolchain caches), app caches, logs and large files, explains why each item is safe, and uninstalls apps with their leftovers.",
     "copyright": "MIT License",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0",
       "dmg": {

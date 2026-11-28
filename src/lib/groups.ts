@@ -2,7 +2,14 @@ import type { Item, Risk } from './types';
 
 export const RISK: Record<Risk, string> = { safe: 'Safe', review: 'Review', careful: 'Careful' };
 
-export const AREAS = [
+/** Running on Windows (WebView2). Known before the first scan finishes. */
+export const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows');
+
+/** What the Trash and the logs are called on this system. */
+export const TRASH = IS_WINDOWS ? 'Recycle Bin' : 'Trash';
+const WIN_LABEL: Record<string, string> = { trash: 'Recycle Bin', logs: 'Crash dumps' };
+
+const ALL_AREAS = [
   { key: 'overview', label: 'Overview', icon: 'gauge', section: '' },
   { key: 'projects', label: 'Projects', icon: 'folder', section: 'Developer' },
   { key: 'docker', label: 'Docker', icon: 'box', section: 'Developer' },
@@ -14,6 +21,11 @@ export const AREAS = [
   { key: 'apps', label: 'Uninstaller', icon: 'grid', section: 'System' },
   { key: 'large_files', label: 'Large files', icon: 'file', section: 'Files' },
 ];
+
+// Windows has no package cache to clean.
+export const AREAS = IS_WINDOWS
+  ? ALL_AREAS.filter((a) => a.key !== 'packages').map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label }))
+  : ALL_AREAS;
 
 const projectsIn = (l: Item[]) => new Set(l.map((i) => i.parent)).size;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -39,3 +51,8 @@ export const GROUPS: Record<string, Group> = {
   active_projects: { label: 'Active project folders', icon: 'folder', area: 'projects', note: (l) => `${plural(l.length, 'folder')} in ${plural(projectsIn(l), 'project')} · changed in the last 14 days` },
   app_caches: { label: 'App caches', icon: 'globe', area: 'app_caches', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
 };
+
+if (IS_WINDOWS) {
+  GROUPS.trash.label = 'Recycle Bin';
+  GROUPS.logs.label = 'Crash dumps';
+}

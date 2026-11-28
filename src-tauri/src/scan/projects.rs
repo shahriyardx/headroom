@@ -5,6 +5,7 @@ use git2::{Repository, StatusOptions};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -19,6 +20,14 @@ pub struct Walk {
     pub large_files: Vec<PathBuf>,
 }
 
+/// Folders directly in home that hold app data, not projects.
+#[cfg(target_os = "macos")]
+const SKIP_AT_HOME: &[&str] = &["Library", "Applications"];
+#[cfg(windows)]
+const SKIP_AT_HOME: &[&str] = &["AppData"];
+#[cfg(not(any(target_os = "macos", windows)))]
+const SKIP_AT_HOME: &[&str] = &[];
+
 /// Walk `root` once. Skips hidden directories (except target names), never follows
 /// symlinks, silently skips unreadable directories, and does not descend into
 /// qualifying target folders. Calls `tick(files_seen, current_dir)` at most every
@@ -28,7 +37,15 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
     let mut stack = vec![root.to_path_buf()];
     let mut last = Instant::now();
     let mut current = root.to_path_buf();
-    let root_dev = fs::metadata(root).map(|m| m.dev()).unwrap_or(0);
+    // Stay on the home folder's own disk: skip network drives and other mounts
+    // inside it. (Windows: links and junctions are never entered, see is_dir below.)
+    #[cfg(unix)]
+    let same_disk = {
+        let root_dev = fs::metadata(root).map(|m| m.dev()).unwrap_or(0);
+        move |e: &fs::DirEntry| e.metadata().map(|m| m.dev() == root_dev).unwrap_or(false)
+    };
+    #[cfg(not(unix))]
+    let same_disk = |_: &fs::DirEntry| true;
     while let Some(dir) = stack.pop() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
@@ -42,11 +59,9 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
                     if qualifies(&path, &name) {
                         w.targets.push(path);
                     }
-                } else if cfg!(target_os = "macos") && dir == root && (name == "Library" || name == "Applications") {
-                    // macOS: ~/Library holds app data (scanned by its own areas), not projects.
-                } else if !name.starts_with('.') && e.metadata().map(|m| m.dev() == root_dev).unwrap_or(false) {
-                    // Stay on the home folder's own disk: skip network drives and
-                    // other mounts inside it.
+                } else if dir == root && SKIP_AT_HOME.contains(&name.as_str()) {
+                    // App data folders (scanned by their own areas), not projects.
+                } else if !name.starts_with('.') && same_disk(&e) {
                     stack.push(path);
                 }
             } else if ft.is_file() {
@@ -216,7 +231,7 @@ pub fn large_file_items(files: &[PathBuf], now: SystemTime) -> Vec<Item> {
             let name = p.file_name()?.to_string_lossy().into_owned();
             let modified = days_since(m.modified().ok()?, now);
             Some(
-                Item::new("large_files", "large_files", name, m.blocks() * 512, Risk::Review, Action::TrashFile(p.clone()))
+                Item::new("large_files", "large_files", name, crate::util::allocated(&m), Risk::Review, Action::TrashFile(p.clone()))
                     .at(p)
                     .meta(format!("Modified {}", ago(modified)))
                     .why(vec![

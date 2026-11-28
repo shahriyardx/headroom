@@ -48,6 +48,11 @@ pub enum Action {
     TrashPaths(Vec<PathBuf>),
     /// macOS: move an `.app` bundle from an Applications folder to the Trash.
     TrashApp(PathBuf),
+    /// Windows: empty the Recycle Bins of all drives.
+    EmptyRecycleBin,
+    /// Windows: run an app's own uninstaller (program, its command-line
+    /// arguments as one string, needs the admin prompt) and wait for it.
+    Uninstall(String, String, bool),
 }
 
 #[derive(Serialize, Clone, Debug)]

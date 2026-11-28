@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -13,8 +14,9 @@ pub const GB: u64 = 1_000_000_000;
 // ponytail: one process-wide counter; reset at scan start, so two scans at once would share it.
 pub static FILES: AtomicU64 = AtomicU64::new(0);
 
+/// The user's home folder ($HOME, or the user profile folder on Windows).
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").expect("HOME is not set"))
+    std::env::home_dir().expect("no home folder")
 }
 
 pub fn ago(days: u64) -> String {
@@ -29,9 +31,12 @@ pub fn days_since(t: SystemTime, now: SystemTime) -> u64 {
     now.duration_since(t).map(|d| d.as_secs() / 86_400).unwrap_or(0)
 }
 
+/// Whether a program can be started by name. On Windows only real `.exe`
+/// files count: `.cmd` shims (npm, pnpm) would need a shell.
 pub fn on_path(program: &str) -> bool {
+    let file = if cfg!(windows) { format!("{program}.exe") } else { program.to_string() };
     std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+        .map(|p| std::env::split_paths(&p).any(|d| d.join(&file).is_file()))
         .unwrap_or(false)
 }
 
@@ -48,7 +53,11 @@ pub const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
 /// Run a program with an argument array, killing it after `limit`.
 /// A hung tool (stuck docker daemon, locked cache) can never freeze Sift.
 pub fn run_for(program: &str, args: &[&str], limit: Duration) -> Result<Output, String> {
-    let mut child = Command::new(program)
+    let mut cmd = Command::new(program);
+    // Windows: a console program started from a GUI app would flash a window.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -102,21 +111,44 @@ pub fn dir_size(path: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
     }
     if meta.is_file() {
         FILES.fetch_add(1, Ordering::Relaxed);
-        if meta.nlink() > 1 && !seen.lock().unwrap().insert((meta.dev(), meta.ino())) {
-            return 0;
-        }
-        return meta.blocks() * 512;
+        return file_bytes(&meta, seen);
     }
     if !meta.is_dir() {
         return 0;
     }
-    let mut total = meta.blocks() * 512;
+    let mut total = dir_bytes(&meta);
     if let Ok(rd) = fs::read_dir(path) {
         for e in rd.flatten() {
             total += dir_size(&e.path(), seen);
         }
     }
     total
+}
+
+/// Bytes a file takes on disk (its length on Windows).
+pub fn allocated(meta: &fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    return meta.blocks() * 512;
+    #[cfg(not(unix))]
+    return meta.len();
+}
+
+#[cfg(unix)]
+fn file_bytes(meta: &fs::Metadata, seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
+    if meta.nlink() > 1 && !seen.lock().unwrap().insert((meta.dev(), meta.ino())) {
+        return 0;
+    }
+    allocated(meta)
+}
+
+// ponytail: no hard-link dedupe on Windows (std has no stable file id there); pnpm links get counted twice.
+#[cfg(not(unix))]
+fn file_bytes(meta: &fs::Metadata, _seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
+    allocated(meta)
+}
+
+fn dir_bytes(meta: &fs::Metadata) -> u64 {
+    if cfg!(unix) { allocated(meta) } else { 0 }
 }
 
 fn parse_size(text: &str, units: &[(&str, f64)]) -> u64 {

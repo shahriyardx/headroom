@@ -124,6 +124,12 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
             guard_app(p, home)?;
             trash::delete(p).map_err(|e| format!("{e}. If it needs admin rights, drag it to the Trash in Finder."))
         }
+        #[cfg(windows)]
+        Action::EmptyRecycleBin => crate::win::empty_recycle_bin(),
+        #[cfg(windows)]
+        Action::Uninstall(program, args, admin) => crate::win::run_and_wait(program, args, *admin),
+        #[cfg(not(windows))]
+        Action::EmptyRecycleBin | Action::Uninstall(..) => Err("only on Windows".into()),
         Action::Root(_) | Action::Pacman(_) => Err("root commands run as one batch".into()),
     }
 }
@@ -134,6 +140,8 @@ fn frees_space(action: &Action) -> bool {
     match action {
         Action::TrashFile(_) | Action::TrashPaths(_) | Action::TrashApp(_) => false,
         Action::Run(program, _) if program == "steam" => false,
+        // Uninstallers often hand off to a copy of themselves and return early.
+        Action::Uninstall(..) => false,
         Action::EmptyDirs(dirs) => dirs.iter().any(|d| d.exists()),
         _ => true,
     }

@@ -2,7 +2,7 @@ use crate::model::{Action, Item, Reason, Risk};
 use crate::util::{dir_size, on_path};
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const MIN: u64 = 1_000_000;
@@ -16,10 +16,24 @@ struct Tool {
 /// Where app caches live.
 #[cfg(target_os = "macos")]
 pub const CACHE_ROOT: &str = "Library/Caches";
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub const CACHE_ROOT: &str = ".cache";
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const TOOLS: &[Tool] = &[
+    Tool { name: "go-build", dir: r"AppData\Local\go-build", cmd: Some(("go", &["clean", "-cache"])) },
+    Tool { name: "uv", dir: r"AppData\Local\uv\cache", cmd: Some(("uv", &["cache", "clean"])) },
+    Tool { name: "pnpm", dir: r"AppData\Local\pnpm-cache", cmd: None },
+    Tool { name: "npm", dir: r"AppData\Local\npm-cache\_cacache", cmd: None },
+    Tool { name: "bun", dir: r".bun\install\cache", cmd: None },
+    Tool { name: "pip", dir: r"AppData\Local\pip\cache", cmd: None },
+    Tool { name: "cargo", dir: r".cargo\registry\cache", cmd: None },
+    Tool { name: "yarn", dir: r"AppData\Local\Yarn\Cache", cmd: None },
+    Tool { name: "gradle", dir: r".gradle\caches", cmd: None },
+    Tool { name: "NuGet", dir: r".nuget\packages", cmd: None },
+];
+
+#[cfg(not(any(target_os = "macos", windows)))]
 const TOOLS: &[Tool] = &[
     Tool { name: "go-build", dir: ".cache/go-build", cmd: Some(("go", &["clean", "-cache"])) },
     Tool { name: "uv", dir: ".cache/uv", cmd: Some(("uv", &["cache", "clean"])) },
@@ -80,6 +94,81 @@ pub fn scan_toolchains(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<It
     items
 }
 
+/// Windows: apps keep caches inside their own AppData folders.
+#[cfg(windows)]
+pub fn scan_app_caches(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
+    win_app_caches(&[home.join(r"AppData\Local"), home.join(r"AppData\Roaming")], seen)
+}
+
+/// Folder names apps use for caches they rebuild (Chromium, Electron and others).
+#[cfg(any(windows, test))]
+const WIN_CACHE_NAMES: &[&str] = &["Cache", "Code Cache", "GPUCache", "CachedData", "DawnCache", "DawnGraphiteCache", "GrShaderCache", "ShaderCache"];
+
+/// AppData folders that are not one app's: Store apps, installs, temp files,
+/// and developer caches shown under Toolchains.
+#[cfg(any(windows, test))]
+const WIN_SKIP: &[&str] = &["Packages", "Programs", "Temp", "CrashDumps", "npm-cache", "pnpm-cache", "pip", "uv", "go-build", "Yarn"];
+
+/// One item per app (`Google Chrome`, `discord`) with every cache folder found
+/// up to 5 levels inside it. Links and junctions are never entered.
+#[cfg(any(windows, test))]
+pub fn win_app_caches(roots: &[PathBuf], seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
+    fn find(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if WIN_CACHE_NAMES.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+                out.push(e.path());
+            } else if depth < 5 {
+                find(&e.path(), depth + 1, out);
+            }
+        }
+    }
+    let mut groups: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
+    for root in roots {
+        let Ok(rd) = fs::read_dir(root) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) || WIN_SKIP.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            let mut found = vec![];
+            find(&e.path(), 2, &mut found);
+            for c in found {
+                // "Google\Chrome\...\Cache" belongs to "Google Chrome"; "discord\Cache" to "discord".
+                let rel = c.strip_prefix(root).unwrap_or(&c);
+                let parts: Vec<_> = rel.components().collect();
+                let key = if parts.len() > 2 { root.join(parts[0]).join(parts[1]) } else { root.join(parts[0]) };
+                groups.entry(key).or_default().push(c);
+            }
+        }
+    }
+    let mut items: Vec<Item> = groups
+        .into_iter()
+        .filter_map(|(app, dirs)| {
+            let size: u64 = dirs.iter().map(|d| dir_size(d, seen)).sum();
+            let rel = roots.iter().find_map(|r| app.strip_prefix(r).ok()).unwrap_or(&app);
+            let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join(" ");
+            let n = dirs.len();
+            (size >= MIN).then(|| {
+                Item::new("app_caches", "app_caches", name, size, Risk::Review, Action::EmptyDirs(dirs))
+                    .at(&app)
+                    .meta(format!("{n} cache folder{}", if n == 1 { "" } else { "s" }))
+                    .why(vec![
+                        Reason::ok("Apps make this again when they need it"),
+                        Reason::bad("Some apps start slower or download things again"),
+                    ])
+            })
+        })
+        .collect();
+    items.sort_by(|a, b| b.size.cmp(&a.size));
+    items
+}
+
+#[cfg(not(windows))]
 pub fn scan_app_caches(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
     let prefix = format!("{CACHE_ROOT}/");
     let claimed: Vec<&str> = TOOLS.iter().filter_map(|t| t.dir.strip_prefix(prefix.as_str())).collect();
@@ -136,5 +225,30 @@ mod tests {
         assert_eq!(apps[0].name, "google-chrome");
         assert_eq!(apps[0].risk, Risk::Review);
         assert_eq!(apps[0].action, Action::EmptyDirs(vec![home.join(".cache/google-chrome")]));
+    }
+
+    #[test]
+    fn windows_app_caches_are_cache_folders_inside_app_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let local = t.path().join("Local");
+        let roaming = t.path().join("Roaming");
+        fill(&local.join("Google/Chrome/User Data/Default/Cache"));
+        fill(&local.join("Google/Chrome/User Data/Default/Code Cache"));
+        fill(&roaming.join("discord/Cache"));
+        fill(&roaming.join("discord/Local Storage")); // data, not cache
+        fill(&local.join("Packages/Some.App/LocalCache")); // Store apps: skipped
+        fill(&local.join("npm-cache/_cacache")); // a developer cache, shown elsewhere
+        fill(&local.join("Deep/a/b/c/d/e/Cache")); // too deep
+        let seen = Mutex::new(HashSet::new());
+        let mut items = win_app_caches(&[local.clone(), roaming.clone()], &seen);
+        items.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["Google Chrome", "discord"]);
+        let chrome = &items[0];
+        assert_eq!(chrome.risk, Risk::Review);
+        let Action::EmptyDirs(dirs) = &chrome.action else { panic!() };
+        let mut dirs = dirs.clone();
+        dirs.sort();
+        assert_eq!(dirs, vec![local.join("Google/Chrome/User Data/Default/Cache"), local.join("Google/Chrome/User Data/Default/Code Cache")]);
+        assert_eq!(items[1].action, Action::EmptyDirs(vec![roaming.join("discord/Cache")]));
     }
 }

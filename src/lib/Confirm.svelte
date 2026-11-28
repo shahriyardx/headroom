@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { GROUPS } from './groups';
+  import { GROUPS, TRASH } from './groups';
   import { app, clean, leaves, sizeOf } from './store.svelte';
   import { bytes } from './format';
 
@@ -50,7 +50,7 @@
     </ul>
     {#if needsRoot}<div class="hint"><Icon name="lock" />This needs your password. You will see one prompt.</div>{/if}
     {#if steam}<div class="hint"><Icon name="alert" />Steam opens and asks you to confirm each game.</div>{/if}
-    {#if toTrash}<div class="hint"><Icon name="trash" />Large files go to the Trash. Empty the Trash to free the space.</div>{/if}
+    {#if toTrash}<div class="hint"><Icon name="trash" />Large files go to the {TRASH}. Empty the {TRASH} to free the space.</div>{/if}
     <div class="ft">
       <button class="btn" onclick={() => (app.confirm = null)}>Cancel</button>
       <button class="btn pri" onclick={() => clean(ids)}>{onlyApps ? 'Uninstall' : `Clean ${bytes(total)}`}</button>
