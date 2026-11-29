@@ -8,9 +8,9 @@
 
   type Filter = 'all' | 'packages' | 'appimage' | 'web' | 'steam';
   const FILTERS: [Filter, string][] = [['all', 'All'], ['packages', 'Packages'], ['appimage', 'AppImages'], ['web', 'Web apps'], ['steam', 'Games']];
-  const PACKAGE_KINDS = ['package', 'aur', 'flatpak', 'snap', 'hand'];
+  const PACKAGE_KINDS = ['package', 'aur', 'deb', 'rpm', 'flatpak', 'snap', 'hand'];
   const TAG: Record<string, string> = {
-    package: 'pacman', aur: 'AUR', flatpak: 'Flatpak', snap: 'Snap', appimage: 'AppImage', web: 'Web app', steam: 'Steam game', hand: 'Installed by hand',
+    package: 'pacman', aur: 'AUR', deb: 'apt', rpm: 'rpm', flatpak: 'Flatpak', snap: 'Snap', appimage: 'AppImage', web: 'Web app', steam: 'Steam game', hand: 'Installed by hand',
     mac: 'App', appstore: 'App Store', win: 'App',
   };
 

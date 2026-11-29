@@ -40,11 +40,12 @@ pub fn on_path(program: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// A pacman package name: lower-case letters, digits and `@._+-`, not starting with `-`.
+/// A package name: letters, digits and `@._+-`, not starting with `-`.
+/// (rpm names can have capitals: `NetworkManager`.)
 pub fn valid_pkg(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
-        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"@._+-".contains(&b))
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._+-".contains(&b))
 }
 
 /// Time limit for read-only commands during a scan.

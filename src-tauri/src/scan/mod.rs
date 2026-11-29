@@ -126,7 +126,7 @@ fn claimed_names(items: &[Item]) -> HashSet<String> {
     }
     #[cfg(target_os = "linux")]
     {
-        out.extend(output("pacman", &["-Qq"]).unwrap_or_default().lines().map(norm));
+        out.extend(crate::apps::pkgs::Tool::current().map(|t| t.installed()).unwrap_or_default().iter().map(|s| norm(s)));
         out.extend(crate::apps::linux::SHARED.iter().map(|s| norm(s)));
         out.extend(LINUX_COMMON.iter().map(|s| norm(s)));
         for dir in crate::apps::linux::entry_dirs(&crate::util::home()) {

@@ -80,7 +80,7 @@ pub enum Source {
     AppImage(PathBuf),
     /// A program inside the home folder (checked further by `hand_dir`).
     Hand(PathBuf),
-    /// A system program: its package is looked up with pacman.
+    /// A system program: its package is looked up with pacman, dpkg or rpm.
     Program(String),
 }
 
@@ -252,10 +252,11 @@ pub fn foreign_commands(names: &[String], which: impl Fn(&str) -> Option<PathBuf
 }
 
 // ---------------------------------------------------------------------------
-// Scanning (reads the disk and asks pacman; the rules above are pure)
+// Scanning (reads the disk and asks the package tool; the rules above are pure)
 // ---------------------------------------------------------------------------
 
 use crate::model::{Action, Item};
+use super::pkgs::Tool;
 use crate::util::{dir_size, output, valid_pkg};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -350,7 +351,8 @@ fn scan_dirs_running(home: &Path, dirs: &[PathBuf], exes: &[PathBuf], appimages:
     }
 
     // 2. Who owns each entry (pacman lookups run in parallel).
-    let foreign: HashSet<String> = output("pacman", &["-Qqm"]).unwrap_or_default().lines().map(String::from).collect();
+    // AUR packages (pacman only): installed from outside the repositories.
+    let foreign: HashSet<String> = if Tool::current() == Some(Tool::Pacman) { output("pacman", &["-Qqm"]).unwrap_or_default().lines().map(String::from).collect() } else { HashSet::new() };
     let found: Vec<Found> = by_id.into_values().collect();
     let mut icon_refs: HashMap<PathBuf, usize> = HashMap::new();
     for f in &found {
@@ -487,7 +489,8 @@ fn resolve(f: &Found, home: &Path, foreign: &HashSet<String>, icon_refs: &HashMa
             Some(app(format!("hand:{}", dir.display()), "hand", format!("Installed by hand · {shown}"), Action::TrashPaths(files), dir_size(&dir, &seen), names))
         }
         Source::Program(prog) => {
-            let owner = |p: &Path| output("pacman", &["-Qqo", &p.to_string_lossy()]).map(|s| s.trim().to_string());
+            let tool = Tool::current()?;
+            let owner = |p: &Path| tool.owner(p);
             let pkg = if f.owner_file.starts_with("/usr") { owner(&f.owner_file) } else { None }
                 .or_else(|| which(prog).and_then(|p| owner(&p)))?;
             // A launcher only in the user's folder that runs a terminal, shell or
@@ -500,13 +503,12 @@ fn resolve(f: &Found, home: &Path, foreign: &HashSet<String>, icon_refs: &HashMa
             if !valid_pkg(&pkg) {
                 return None;
             }
-            let (size, needed_by) = parse_qi(&output("pacman", &["-Qi", &pkg]).unwrap_or_default());
+            let (size, locked) = tool.info(&pkg);
             let aur = foreign.contains(&pkg);
-            let mut a = app(format!("package:{pkg}"), if aur { "aur" } else { "package" }, format!("{} · {pkg}", if aur { "AUR" } else { "pacman" }), Action::Pacman(vec![pkg.clone()]), size, base_names(&[&pkg]));
+            let (kind, label) = if aur { ("aur", "AUR") } else { (tool.kind(), tool.label()) };
+            let mut a = app(format!("package:{pkg}"), kind, format!("{label} · {pkg}"), Action::Packages(vec![pkg.clone()]), size, base_names(&[&pkg]));
             a.pkg = Some(pkg.clone());
-            if !needed_by.is_empty() {
-                a.locked = Some(format!("Needed by {}", needed_by.join(", ")));
-            }
+            a.locked = locked;
             Some(a)
         }
     }
@@ -523,7 +525,7 @@ fn which(prog: &str) -> Option<PathBuf> {
 /// Whether a command on PATH is part of this app.
 fn owns(a: &App, p: &Path) -> bool {
     match (&a.pkg, &a.action) {
-        (Some(pkg), _) => output("pacman", &["-Qqo", &p.to_string_lossy()]).is_some_and(|o| o.trim() == pkg),
+        (Some(pkg), _) => Tool::current().and_then(|t| t.owner(p)).is_some_and(|o| &o == pkg),
         // Commands are often links (~/.local/bin/zed -> ~/.local/zed.app/bin/zed).
         (None, Action::TrashPaths(files)) => {
             let real = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -534,12 +536,14 @@ fn owns(a: &App, p: &Path) -> bool {
 }
 
 /// Whether an app is running: a process executable is one of its package's
-/// files (`pkg_files`, from `pacman -Qlq`), lies inside one of its own paths,
+/// files (`pkg_files`, from `Tool::files`), lies inside one of its own paths,
 /// or a running AppImage is one of them.
 pub fn running_in(pkg_files: Option<&str>, own: &[PathBuf], exes: &[PathBuf], appimages: &[PathBuf]) -> bool {
     if let Some(files) = pkg_files {
         let files: HashSet<&str> = files.lines().collect();
-        if exes.iter().any(|e| files.contains(e.to_string_lossy().as_ref())) {
+        // Debian lists some files as /bin/x; the process runs as /usr/bin/x.
+        let listed = |e: &Path| e.to_str().is_some_and(|s| files.contains(s) || s.strip_prefix("/usr").is_some_and(|r| files.contains(r)));
+        if exes.iter().any(|e| listed(e)) {
             return true;
         }
     }
@@ -547,7 +551,7 @@ pub fn running_in(pkg_files: Option<&str>, own: &[PathBuf], exes: &[PathBuf], ap
 }
 
 fn is_running(a: &App, exes: &[PathBuf], appimages: &[PathBuf]) -> bool {
-    let files = a.pkg.as_ref().and_then(|p| output("pacman", &["-Qlq", p]));
+    let files = a.pkg.as_ref().and_then(|p| Tool::current()?.files(p));
     let own: Vec<PathBuf> = match &a.action {
         Action::TrashPaths(paths) if matches!(a.kind, "appimage" | "hand") => paths.first().cloned().into_iter().collect(),
         _ => vec![],
@@ -745,7 +749,7 @@ mod tests {
     fn package_names_are_checked() {
         assert!(crate::util::valid_pkg("libreoffice-fresh"));
         assert!(crate::util::valid_pkg("gtk+3"));
-        assert!(!crate::util::valid_pkg("Bad"));
+        assert!(crate::util::valid_pkg("NetworkManager"));
         assert!(!crate::util::valid_pkg("-Rdd"));
         assert!(!crate::util::valid_pkg("a b"));
     }
@@ -891,6 +895,8 @@ mod tests {
         assert!(!running_in(Some("/usr/bin/claude-desktop\n/usr/lib/claude-desktop/app\n"), &[], &exes, &[]));
         let img = PathBuf::from("/home/u/Applications/T3.AppImage");
         assert!(running_in(None, &[img.clone()], &[], &[img.clone()]));
+        // Debian lists /bin/x; the running process is /usr/bin/x.
+        assert!(running_in(Some("/.\n/bin\n/bin/gzip\n"), &[], &[PathBuf::from("/usr/bin/gzip")], &[]));
         assert!(running_in(None, &[PathBuf::from("/home/u/.local/zed.app")], &[PathBuf::from("/home/u/.local/zed.app/libexec/zed-editor")], &[]));
         assert!(!running_in(None, &[img], &[], &[]));
     }

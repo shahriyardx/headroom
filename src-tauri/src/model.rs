@@ -42,8 +42,8 @@ pub enum Action {
     TrashFile(PathBuf),
     /// Delete these files (an AppImage, its launcher entry, its icon). Each is guarded.
     RemoveFiles(Vec<PathBuf>),
-    /// Remove these packages with `pacman -Rns`. Joins the single root batch.
-    Pacman(Vec<String>),
+    /// Remove these system packages (pacman, dpkg or rpm). Joins the single root batch.
+    Packages(Vec<String>),
     /// Move these files or folders (inside home) to the Trash, so they can be restored.
     TrashPaths(Vec<PathBuf>),
     /// macOS: move an `.app` bundle from an Applications folder to the Trash.

@@ -130,7 +130,7 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
         Action::Uninstall(program, args, admin) => crate::win::run_and_wait(program, args, *admin),
         #[cfg(not(windows))]
         Action::EmptyRecycleBin | Action::Uninstall(..) => Err("only on Windows".into()),
-        Action::Root(_) | Action::Pacman(_) => Err("root commands run as one batch".into()),
+        Action::Root(_) | Action::Packages(_) => Err("root commands run as one batch".into()),
     }
 }
 
@@ -171,16 +171,15 @@ fn root_error(code: Option<i32>, stderr: &str) -> String {
 }
 
 /// Arguments for `pkexec`: one `sh -c` running the fixed commands, then
-/// `pacman -Rns` on the packages. Package names are positional arguments
-/// (`"$@"`), never part of the script text.
-pub fn root_command(fixed: &[&str], pkgs: &[String]) -> Result<Vec<String>, String> {
+/// `remove` (the package tool's removal line) on the packages. Package names
+/// are positional arguments (`"$@"`), never part of the script text.
+pub fn root_command(fixed: &[&str], pkgs: &[String], remove: &str) -> Result<Vec<String>, String> {
     if let Some(bad) = pkgs.iter().find(|p| !valid_pkg(p)) {
         return Err(format!("refusing package name {bad:?}"));
     }
     let mut parts: Vec<String> = fixed.iter().map(|c| c.to_string()).collect();
     if !pkgs.is_empty() {
-        // -Rn, not -Rns: never take other packages along without showing them.
-        parts.push(r#"pacman -Rn --noconfirm "$@""#.into());
+        parts.push(remove.into());
     }
     let mut args = vec!["sh".to_string(), "-c".into(), parts.join(" && ")];
     if !pkgs.is_empty() {
@@ -188,6 +187,15 @@ pub fn root_command(fixed: &[&str], pkgs: &[String]) -> Result<Vec<String>, Stri
         args.extend(pkgs.iter().cloned());
     }
     Ok(args)
+}
+
+/// The system's package removal line (only Linux removes packages).
+fn remove_line() -> &'static str {
+    #[cfg(target_os = "linux")]
+    if let Some(t) = crate::apps::pkgs::Tool::current() {
+        return t.remove_line();
+    }
+    r#"pacman -Rn --noconfirm "$@""#
 }
 
 /// Clean the items whose ids were picked. Failures never stop the run.
@@ -243,7 +251,7 @@ pub fn clean_with(
     }
 
     let (root, mut user): (Vec<&Item>, Vec<&Item>) =
-        chosen.into_iter().partition(|i| matches!(i.action, Action::Root(_) | Action::Pacman(_)));
+        chosen.into_iter().partition(|i| matches!(i.action, Action::Root(_) | Action::Packages(_)));
     if !root.is_empty() {
         for it in &root {
             progress(&it.id, Step::Start);
@@ -251,10 +259,10 @@ pub fn clean_with(
         let fixed: Vec<&str> = root.iter().filter_map(|i| match i.action { Action::Root(c) => Some(c), _ => None }).collect();
         let pkgs: Vec<String> = root
             .iter()
-            .filter_map(|i| match &i.action { Action::Pacman(p) => Some(p.clone()), _ => None })
+            .filter_map(|i| match &i.action { Action::Packages(p) => Some(p.clone()), _ => None })
             .flatten()
             .collect();
-        let r = root_command(&fixed, &pkgs).and_then(|args| run_root(&args));
+        let r = root_command(&fixed, &pkgs, remove_line()).and_then(|args| run_root(&args));
         for it in root {
             if r.is_err() && it.group == "app_part" {
                 if let Some(p) = parent.get(it.id.as_str()) {
@@ -393,21 +401,23 @@ mod tests {
         assert!(outside.exists());
     }
 
+    const PAC: &str = r#"pacman -Rn --noconfirm "$@""#;
+
     #[test]
     fn root_command_passes_packages_as_separate_args() {
-        let args = root_command(&["paccache -rk2"], &["chromium".into(), "signal-desktop".into()]).unwrap();
+        let args = root_command(&["paccache -rk2"], &["chromium".into(), "signal-desktop".into()], PAC).unwrap();
         assert_eq!(args[0], "sh");
         assert_eq!(args[1], "-c");
         assert!(args[2].contains("paccache -rk2") && args[2].contains(r#"pacman -Rn --noconfirm "$@""#));
         assert_eq!(&args[3..], &["sh", "chromium", "signal-desktop"]);
-        let only_fixed = root_command(&["journalctl --vacuum-size=200M"], &[]).unwrap();
+        let only_fixed = root_command(&["journalctl --vacuum-size=200M"], &[], PAC).unwrap();
         assert_eq!(only_fixed, vec!["sh", "-c", "journalctl --vacuum-size=200M"]);
     }
 
     #[test]
     fn root_command_rejects_bad_package_names() {
-        assert!(root_command(&[], &["ok-name".into(), "evil; rm -rf /".into()]).is_err());
-        assert!(root_command(&[], &["-Syu".into()]).is_err());
+        assert!(root_command(&[], &["ok-name".into(), "evil; rm -rf /".into()], PAC).is_err());
+        assert!(root_command(&[], &["-Syu".into()], PAC).is_err());
     }
 
     #[test]
@@ -432,7 +442,7 @@ mod tests {
         let (_t, home) = setup();
         fs::create_dir_all(home.join(".config/chrome")).unwrap();
         let mut app = item("apps:app:/x", 0, Action::None);
-        let mut part = item("apps:app_part:/x", 100, Action::Pacman(vec!["google-chrome".into()]));
+        let mut part = item("apps:app_part:/x", 100, Action::Packages(vec!["google-chrome".into()]));
         part.group = "app_part";
         let mut data = item("apps:app_data:/x", 50, Action::RemoveDir(home.join(".config/chrome")));
         data.group = "app_data";

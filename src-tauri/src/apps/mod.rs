@@ -4,6 +4,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod pkgs;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 #[cfg(any(windows, test))]

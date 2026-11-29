@@ -24,7 +24,7 @@
     return [...m].map(([name, r]) => ({ name, size: r.size, parts: [...r.parts].join(', ') })).sort((a, b) => b.size - a.size);
   });
   const needsRoot = $derived(
-    chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
+    chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'deb', 'rpm', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
   );
   const steam = $derived(chosen.some((l) => l.group === 'app_part' && parents.get(l.parent ?? '')?.kind === 'steam'));
   const toTrash = $derived(chosen.some((l) => TO_TRASH.includes(l.area)));
