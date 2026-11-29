@@ -64,6 +64,9 @@ const TOOLS: &[Tool] = &[
     Tool { name: "Xcode DerivedData", dir: "Library/Developer/Xcode/DerivedData", cmd: None },
     Tool { name: "CocoaPods", dir: "Library/Caches/CocoaPods", cmd: None },
     Tool { name: "Simulator caches", dir: "Library/Developer/CoreSimulator/Caches", cmd: None },
+    // Copied from a device the first time it is plugged in; copied again if needed.
+    Tool { name: "iOS device support", dir: "Library/Developer/Xcode/iOS DeviceSupport", cmd: None },
+    Tool { name: "watchOS device support", dir: "Library/Developer/Xcode/watchOS DeviceSupport", cmd: None },
 ];
 
 pub fn scan_toolchains(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
