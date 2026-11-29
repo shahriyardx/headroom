@@ -516,12 +516,31 @@ pub fn parse_windows(json: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// A scheduled task id's rest ("\\Vendor\\:Updater") -> (folder, name), both safe
-/// inside single quotes in PowerShell: no quotes, no line breaks.
+/// A scheduled task id's rest ("\\Vendor\\:Updater") -> (folder, name).
 pub fn task_ref(rest: &str) -> Option<(&str, &str)> {
     let (path, name) = rest.split_once(':')?;
-    let ok = |s: &str| !s.is_empty() && !s.contains(['\'', '"', '`', '\n', '\r', '\0']);
+    let ok = |s: &str| !s.is_empty() && !s.contains(['"', '\n', '\r', '\0']);
     (ok(path) && ok(name) && path.starts_with('\\') && path.ends_with('\\') && !name.contains('\\')).then_some((path, name))
+}
+
+/// A PowerShell expression for this text that no character in it can break
+/// out of: the text travels as base64 and is decoded by PowerShell. (Quoting
+/// is not enough: PowerShell also treats curly quotes as quote marks.)
+pub fn ps_text(s: &str) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::new();
+    for c in s.as_bytes().chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            b64.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    format!("([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')))")
+}
+
+/// The PowerShell command that switches a scheduled task on or off.
+pub fn task_command(path: &str, name: &str, on: bool) -> String {
+    format!("{}-ScheduledTask -TaskPath {} -TaskName {} -EA Stop | Out-Null", if on { "Enable" } else { "Disable" }, ps_text(path), ps_text(name))
 }
 
 /// The StartupApproved key for a Windows entry id, and the value name.
@@ -569,8 +588,7 @@ ConvertTo-Json -InputObject @($out) -Compress"#;
     pub fn set(_home: &Path, id: &str, on: bool) -> Result<(), String> {
         if let Some(rest) = id.strip_prefix("task:") {
             let (path, name) = task_ref(rest).ok_or("Unknown startup entry")?;
-            // Both were checked: no quotes, so single quotes keep them literal.
-            let cmd = format!("{}-ScheduledTask -TaskPath '{path}' -TaskName '{name}' -EA Stop | Out-Null", if on { "Enable" } else { "Disable" });
+            let cmd = task_command(path, name, on);
             let o = run_for("powershell", &["-NoProfile", "-NonInteractive", "-Command", &cmd], SCAN_TIMEOUT)?;
             if o.status.success() {
                 return Ok(());
@@ -688,10 +706,16 @@ mod tests {
         let tasks = r#"[{"scope":"\\Mozilla\\","kind":"task","name":"Firefox Background Update","cmd":"C:\\x\\ff.exe","off":true,"admin":false},
                        {"scope":"\\","kind":"task","name":"bad'name","cmd":"x","off":false,"admin":true}]"#;
         let t = parse_windows(tasks);
-        assert_eq!(t.len(), 1, "names that could break out of quotes are skipped");
+        assert_eq!(t.len(), 2);
         assert_eq!((t[0].kind, t[0].on, t[0].admin), ("Scheduled task", false, false));
         assert_eq!(task_ref(t[0].id.strip_prefix("task:").unwrap()), Some(("\\Mozilla\\", "Firefox Background Update")));
-        assert!(task_ref("\\:a`b").is_none() && task_ref("Mozilla:x").is_none());
+        assert!(task_ref("\\:a\"b").is_none() && task_ref("Mozilla:x").is_none());
+        // Names reach PowerShell as base64 only, whatever they contain.
+        assert_eq!(ps_text("Man"), "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWFu')))");
+        assert!(ps_text("Ma").contains("'TWE='") && ps_text("M").contains("'TQ=='"));
+        assert!(ps_text("Firefox Background Update\u{2019}\u{e9}").contains("'RmlyZWZveCBCYWNrZ3JvdW5kIFVwZGF0ZeKAmcOp'"));
+        let evil = task_command("\\", "x\u{2019}; Remove-Item C:\\ -Recurse; \u{2019}", false);
+        assert!(!evil.contains("Remove-Item") && !evil.contains('\u{2019}') && evil.starts_with("Disable-ScheduledTask -TaskPath "));
         // A single row comes back as an object.
         assert_eq!(parse_windows(r#"{"scope":"HKCU","kind":"run","name":"A","cmd":"a","off":false}"#).len(), 1);
     }

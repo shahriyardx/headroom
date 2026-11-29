@@ -253,4 +253,18 @@ mod tests {
         assert_eq!(dirs, vec![local.join("Google/Chrome/User Data/Default/Cache"), local.join("Google/Chrome/User Data/Default/Code Cache")]);
         assert_eq!(items[1].action, Action::EmptyDirs(vec![roaming.join("discord/Cache")]));
     }
+
+    #[test]
+    fn windows_browser_and_graphics_caches() {
+        let t = tempfile::tempdir().unwrap();
+        let local = t.path().join("Local");
+        fill(&local.join("Mozilla/Firefox/Profiles/abc.default-release/cache2"));
+        fill(&local.join("zen/Profiles/x.Default/cache2"));
+        fill(&local.join("NVIDIA/DXCache"));
+        fill(&local.join("D3DSCache/0a1b")); // a cache folder at the top
+        let seen = Mutex::new(HashSet::new());
+        let mut names: Vec<String> = win_app_caches(&[local.clone()], &seen).into_iter().map(|i| i.name).collect();
+        names.sort();
+        assert_eq!(names, vec!["D3DSCache", "Mozilla Firefox", "NVIDIA", "zen"]);
+    }
 }
