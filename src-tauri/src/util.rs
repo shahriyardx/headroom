@@ -199,6 +199,69 @@ pub fn parse_paccache_saved(s: &str) -> u64 {
     parse_iec(rest.split(')').next().unwrap_or(""))
 }
 
+/// Whether nothing in `p` (a file or a whole folder) changed since `cutoff`.
+/// Only a check that saw everything says yes: a tree too deep or too big to
+/// walk quickly counts as changed, so it is never deleted on a guess.
+pub fn untouched_since(p: &Path, cutoff: SystemTime) -> bool {
+    fn walk(p: &Path, cutoff: SystemTime, depth: u32, budget: &mut u32) -> bool {
+        let Ok(m) = fs::symlink_metadata(p) else { return false };
+        if m.modified().map_or(true, |t| t > cutoff) {
+            return false;
+        }
+        if !m.is_dir() {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        let Ok(rd) = fs::read_dir(p) else { return false };
+        for e in rd.flatten() {
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
+            if !walk(&e.path(), cutoff, depth - 1, budget) {
+                return false;
+            }
+        }
+        true
+    }
+    walk(p, cutoff, 6, &mut 5000)
+}
+
+#[cfg(test)]
+mod untouched_tests {
+    use super::*;
+
+    #[test]
+    fn only_fully_checked_old_trees_count() {
+        let t = tempfile::tempdir().unwrap();
+        let past = SystemTime::now() - Duration::from_secs(10 * 86_400);
+        let cutoff = SystemTime::now() - Duration::from_secs(86_400);
+        let old = |p: &Path| fs::File::open(p).unwrap().set_modified(past).unwrap();
+        // old/a/f: everything old -> true
+        fs::create_dir_all(t.path().join("old/a")).unwrap();
+        fs::write(t.path().join("old/a/f"), "x").unwrap();
+        for p in ["old/a/f", "old/a", "old"] { old(&t.path().join(p)); }
+        assert!(untouched_since(&t.path().join("old"), cutoff));
+        // a new file deep inside -> false
+        fs::create_dir_all(t.path().join("busy/a/b")).unwrap();
+        fs::write(t.path().join("busy/a/b/f"), "x").unwrap();
+        for p in ["busy/a/b", "busy/a", "busy"] { old(&t.path().join(p)); }
+        assert!(!untouched_since(&t.path().join("busy"), cutoff));
+        // deeper than the check goes -> not known to be old -> false
+        let deep = t.path().join("deep/1/2/3/4/5/6/7/8/9");
+        fs::create_dir_all(&deep).unwrap();
+        let mut p = deep.clone();
+        loop { old(&p); if p == t.path().join("deep") { break; } p = p.parent().unwrap().to_path_buf(); }
+        assert!(!untouched_since(&t.path().join("deep"), cutoff));
+        // a single old file -> true
+        fs::write(t.path().join("x.tmp"), "x").unwrap();
+        old(&t.path().join("x.tmp"));
+        assert!(untouched_since(&t.path().join("x.tmp"), cutoff));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

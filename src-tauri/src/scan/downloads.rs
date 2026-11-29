@@ -14,13 +14,15 @@ pub const IDLE_DAYS: u64 = 90;
 const MIN: u64 = 1_000_000;
 
 /// The Downloads folder. Linux can name it in another language
-/// (`XDG_DOWNLOAD_DIR` in ~/.config/user-dirs.dirs).
-pub fn dir(home: &Path) -> PathBuf {
+/// (`XDG_DOWNLOAD_DIR` in ~/.config/user-dirs.dirs). `None` when it is a link
+/// out of home: the Trash step refuses files there, so nothing is listed.
+pub fn dir(home: &Path) -> Option<PathBuf> {
     #[cfg(not(any(target_os = "macos", windows)))]
-    if let Some(d) = fs::read_to_string(home.join(".config/user-dirs.dirs")).ok().and_then(|t| parse_user_dirs(&t, home)) {
-        return d;
-    }
-    home.join("Downloads")
+    let d = fs::read_to_string(home.join(".config/user-dirs.dirs")).ok().and_then(|t| parse_user_dirs(&t, home)).unwrap_or_else(|| home.join("Downloads"));
+    #[cfg(any(target_os = "macos", windows))]
+    let d = home.join("Downloads");
+    let real_home = fs::canonicalize(home).ok()?;
+    fs::canonicalize(&d).ok()?.starts_with(real_home).then_some(d)
 }
 
 /// `XDG_DOWNLOAD_DIR="$HOME/Downloads"` -> the path. Only folders inside home count.
@@ -98,6 +100,21 @@ mod tests {
         assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["old.iso", "old-folder"]);
         assert!(items.iter().all(|i| !i.selected));
         assert_eq!(items[0].action, Action::TrashPaths(vec![d.join("old.iso")]));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_downloads_link_out_of_home_is_skipped() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let other = t.path().join("disk/Downloads");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(&other, home.join("Downloads")).unwrap();
+        assert_eq!(dir(&home), None, "the Trash step would refuse every item");
+        fs::remove_file(home.join("Downloads")).unwrap();
+        fs::create_dir_all(home.join("Downloads")).unwrap();
+        assert_eq!(dir(&home), Some(home.join("Downloads")));
     }
 
     #[test]

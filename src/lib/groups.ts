@@ -5,7 +5,7 @@ export const RISK: Record<Risk, string> = { safe: 'Safe', review: 'Review', care
 /** Running on Windows (WebView2). Known before the first scan finishes. */
 export const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows');
 /** Linux has no iPhone backups to find. */
-const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Linux') && !IS_WINDOWS;
+export const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Linux') && !IS_WINDOWS;
 
 /** What the Trash and the logs are called on this system. */
 export const TRASH = IS_WINDOWS ? 'Recycle Bin' : 'Trash';

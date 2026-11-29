@@ -243,7 +243,7 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             let b = iphone::scan_backups(&iphone::backup_roots(home), now, &seen);
             done("iphone", &b);
             v.extend(b);
-            let dl = downloads::find(&downloads::dir(home), now, &seen);
+            let dl = downloads::dir(home).map(|d| downloads::find(&d, now, &seen)).unwrap_or_default();
             done("downloads", &dl);
             v.extend(dl);
             v

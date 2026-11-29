@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { GROUPS, IS_WINDOWS, TO_TRASH, TRASH } from './groups';
+  import { GROUPS, IS_LINUX, IS_WINDOWS, TO_TRASH, TRASH } from './groups';
   import { app, clean, leaves, sizeOf } from './store.svelte';
   import { bytes } from './format';
 
@@ -26,7 +26,7 @@
   const needsRoot = $derived(
     IS_WINDOWS
       ? chosen.some((l) => l.group === 'win_update')
-      : chosen.some((l) => l.group === 'logs' || l.group === 'packages' || l.group === 'snap_old' || (l.group === 'app_part' && ['package', 'aur', 'deb', 'rpm', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
+      : IS_LINUX && chosen.some((l) => l.group === 'logs' || l.group === 'packages' || l.group === 'snap_old' || (l.group === 'app_part' && ['package', 'aur', 'deb', 'rpm', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
   );
   const steam = $derived(chosen.some((l) => l.group === 'app_part' && parents.get(l.parent ?? '')?.kind === 'steam'));
   const toTrash = $derived(chosen.some((l) => TO_TRASH.includes(l.area)));

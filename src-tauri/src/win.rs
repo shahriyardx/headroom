@@ -73,5 +73,5 @@ pub fn run_and_wait(program: &str, params: &str, admin: bool) -> Result<(), Stri
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
     }
-    if code == 0 { Ok(()) } else { Err(format!("The uninstaller stopped with code {code}")) }
+    if code == 0 { Ok(()) } else { Err(format!("{} stopped with code {code}", std::path::Path::new(program).file_stem().map_or(program.into(), |s| s.to_string_lossy()))) }
 }

@@ -82,7 +82,7 @@ pub fn old_size(dir: &Path, days: u64, now: std::time::SystemTime, seen: &Mutex<
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| crate::scan::leftovers::newest(p, 3, &mut 2000).is_some_and(|t| t <= cutoff))
+        .filter(|p| crate::util::untouched_since(p, cutoff))
         .map(|p| if p.is_dir() { dir_size(&p, seen) } else { p.metadata().map(|m| crate::util::allocated(&m)).unwrap_or(0) })
         .sum()
 }
@@ -102,7 +102,9 @@ pub fn temp_item(dir: &Path, now: std::time::SystemTime, seen: &Mutex<HashSet<(u
 /// Stops the update service, removes downloaded updates, starts it again.
 /// Runs with the admin prompt. No double quotes: it is passed in quotes.
 #[cfg(windows)]
-pub const WIN_UPDATE_CLEAN: &str = "Stop-Service wuauserv -Force -EA SilentlyContinue; Remove-Item $env:SystemRoot\\SoftwareDistribution\\Download\\* -Recurse -Force -EA SilentlyContinue; Start-Service wuauserv -EA SilentlyContinue";
+/// A failed delete stops it with an error (so it is not counted as freed); the
+/// service starts again either way.
+pub const WIN_UPDATE_CLEAN: &str = "Stop-Service wuauserv -Force; try { Remove-Item $env:SystemRoot\\SoftwareDistribution\\Download\\* -Recurse -Force -EA Stop } finally { Start-Service wuauserv }";
 
 /// Windows: temporary files, and updates Windows already installed.
 #[cfg(windows)]
@@ -158,18 +160,25 @@ pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
 }
 
 #[cfg(any(target_os = "linux", test))]
-/// Removes every switched-off snap revision. Fixed text, run as root.
-pub const SNAP_OLD: &str = r#"snap list --all | awk '$NF ~ /disabled/ {print $1, $3}' | while read -r n r; do snap remove "$n" --revision="$r"; done"#;
+/// Removes switched-off revisions of snaps that also have an active one (a snap
+/// the user switched off has no active revision and is kept). Fixed text, run as root.
+pub const SNAP_OLD: &str = r#"snap list --all | awk 'NR>1 { if ($NF ~ /(^|,)disabled(,|$)/) old[$1" "$3]=$1; else on[$1]=1 } END { for (k in old) if (old[k] in on) print k }' | while read -r n r; do snap remove "$n" --revision="$r"; done"#;
 
 #[cfg(any(target_os = "linux", test))]
 /// `snap list --all` -> (name, revision) of switched-off (old) revisions.
 pub fn parse_snap_disabled(text: &str) -> Vec<(String, String)> {
-    text.lines()
+    let rows: Vec<(&str, &str, bool)> = text
+        .lines()
         .skip(1)
         .filter_map(|l| {
             let w: Vec<&str> = l.split_whitespace().collect();
-            (w.len() >= 6 && w[w.len() - 1].split(',').any(|n| n == "disabled")).then(|| (w[0].to_string(), w[2].to_string()))
+            (w.len() >= 6).then(|| (w[0], w[2], w[w.len() - 1].split(',').any(|n| n == "disabled")))
         })
+        .collect();
+    // Only snaps that also have an active revision: the same rule as SNAP_OLD.
+    rows.iter()
+        .filter(|(n, _, off)| *off && rows.iter().any(|(m, _, o)| m == n && !o))
+        .map(|(n, r, _)| (n.to_string(), r.to_string()))
         .collect()
 }
 
@@ -300,7 +309,9 @@ mod tests {
                     core20  20230801  2015   latest/stable  canonical✓  base,disabled\n\
                     core20  20240111  2182   latest/stable  canonical✓  base\n\
                     firefox 120.0     3504   latest/stable  mozilla✓    disabled\n\
-                    firefox 121.0     3600   latest/stable  mozilla✓    -\n";
+                    firefox 121.0     3600   latest/stable  mozilla✓    -\n\
+                    spotify 1.2       80     latest/stable  spotify✓    disabled\n";
+        // spotify was switched off on purpose: its only revision is not an old one.
         assert_eq!(parse_snap_disabled(list), vec![("core20".to_string(), "2015".to_string()), ("firefox".to_string(), "3504".to_string())]);
         assert!(parse_snap_disabled("No snaps are installed yet.").is_empty());
     }

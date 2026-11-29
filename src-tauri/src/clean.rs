@@ -96,7 +96,7 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
                 guard(d, home)?;
                 for e in fs::read_dir(d).map_err(|e| format!("{}: {e}", d.display()))?.flatten() {
                     let p = e.path();
-                    if crate::scan::leftovers::newest(&p, 3, &mut 2000).is_none_or(|t| t > cutoff) {
+                    if !crate::util::untouched_since(&p, cutoff) {
                         continue;
                     }
                     // In use: skipped. The next clean gets it.
