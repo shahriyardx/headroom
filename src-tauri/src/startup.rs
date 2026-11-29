@@ -94,6 +94,101 @@ fn safe_file(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.') && !name.ends_with('~') && !BACKUP.iter().any(|s| name.ends_with(s))
 }
 
+/// A systemd user unit: (command, starts with the session). Only units with
+/// `WantedBy=` the login targets are startup apps; the rest start on demand.
+pub fn parse_unit(text: &str) -> (String, bool) {
+    let (mut exec, mut login, mut section) = (String::new(), false, String::new());
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line.to_string();
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        match (section.as_str(), k.trim()) {
+            ("[Service]", "ExecStart") if exec.is_empty() => exec = v.trim().trim_start_matches(['-', '@', '+', '!', ':']).to_string(),
+            ("[Install]", "WantedBy") => login |= v.split_whitespace().any(|t| SESSION_TARGETS.contains(&t)),
+            _ => {}
+        }
+    }
+    (exec, login)
+}
+
+/// Targets that start with the user's session.
+pub const SESSION_TARGETS: [&str; 3] = ["default.target", "graphical-session.target", "graphical-session-pre.target"];
+
+/// Desktop plumbing (sound, keyring, portals, the desktop's own helpers): turning
+/// these off breaks the desktop, so they are never listed.
+pub fn plumbing(unit: &str) -> bool {
+    const P: &[&str] = &[
+        "pipewire", "wireplumber", "pulseaudio", "xdg-", "dbus", "at-spi", "gnome-", "gcr-", "p11-kit", "gpg-agent", "ssh-agent", "polkit",
+        "obex", "mpris-proxy", "bt-agent", "omarchy-", "uwsm", "fcitx", "ibus", "plasma-", "kde", "xfce", "cinnamon", "mate-",
+    ];
+    P.iter().any(|p| unit.starts_with(p))
+}
+
+/// A user unit name Headroom will pass to systemctl.
+pub fn valid_unit(name: &str) -> bool {
+    name.ends_with(".service") && !name.starts_with(['-', '.']) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._:-".contains(&b))
+}
+
+/// How Headroom marks an `exec-once` line it turned off.
+const HYPR_OFF: &str = "# headroom-off: ";
+
+/// Hyprland `exec-once` lines in one config file: (command, on). Lines a person
+/// commented out are not listed; only ones Headroom turned off.
+pub fn hypr_execs(text: &str) -> Vec<(String, bool)> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let (rest, on) = match l.strip_prefix(HYPR_OFF) {
+                Some(r) => (r, false),
+                None => (l, true),
+            };
+            let (k, v) = rest.split_once('=')?;
+            (k.trim() == "exec-once" && !v.trim().is_empty()).then(|| (v.trim().to_string(), on))
+        })
+        .collect()
+}
+
+/// The file with that `exec-once` line switched on or off; everything else kept.
+pub fn hypr_toggle(text: &str, cmd: &str, on: bool) -> Option<String> {
+    let mut done = false;
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            if done {
+                return line.to_string();
+            }
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let found = hypr_execs(line).into_iter().next();
+            match found {
+                Some((c, was_on)) if c == cmd && was_on != on => {
+                    done = true;
+                    if on { format!("{indent}exec-once = {cmd}") } else { format!("{indent}{HYPR_OFF}exec-once = {cmd}") }
+                }
+                _ => line.to_string(),
+            }
+        })
+        .collect();
+    done.then(|| lines.join("\n"))
+}
+
+/// A short name for a startup command: the program, without launch wrappers
+/// ("uwsm-app -- mako" -> "mako", "[workspace 2 silent] /opt/x/slack -s" -> "slack").
+pub fn command_name(cmd: &str) -> String {
+    let mut s = cmd.trim();
+    if s.starts_with('[') {
+        s = s.split_once(']').map_or(s, |(_, r)| r.trim());
+    }
+    for w in ["uwsm-app --", "uwsm app --", "app2unit --", "app2unit"] {
+        if let Some(r) = s.strip_prefix(w) {
+            s = r.trim();
+        }
+    }
+    let prog = s.split_whitespace().find(|w| !w.contains('=')).unwrap_or(s);
+    prog.rsplit('/').next().unwrap_or(prog).to_string()
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
@@ -126,11 +221,120 @@ mod imp {
                 }
             }
         }
+        out.extend(services(home));
+        out.extend(hyprland(home));
         out.sort_by_key(|e| e.name.to_lowercase());
         Ok(out)
     }
 
+    fn systemd_dir(home: &Path) -> PathBuf {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("systemd/user")
+    }
+
+    fn enabled(dir: &Path, unit: &str) -> bool {
+        SESSION_TARGETS.iter().any(|t| dir.join(format!("{t}.wants")).join(unit).exists())
+    }
+
+    /// User services that start with the session: units in the user's own folder
+    /// (apps and people put them there), and package units the user enabled.
+    fn services(home: &Path) -> Vec<Entry> {
+        let dir = systemd_dir(home);
+        let mut out: Vec<Entry> = vec![];
+        // `kept`: one Headroom switched off, listed even though its link is gone.
+        let mut add = |unit: String, text: &str, on: bool, kept: bool| {
+            if !valid_unit(&unit) || plumbing(&unit) || out.iter().any(|e| e.id == format!("unit:{unit}")) {
+                return;
+            }
+            let (exec, login) = parse_unit(text);
+            if login || kept {
+                out.push(Entry { id: format!("unit:{unit}"), name: unit.trim_end_matches(".service").into(), detail: exec, kind: "Service", on, admin: false });
+            }
+        };
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let unit = e.file_name().to_string_lossy().into_owned();
+            if e.file_type().is_ok_and(|t| t.is_file()) {
+                let text = fs::read_to_string(e.path()).unwrap_or_default();
+                add(unit.clone(), &text, enabled(&dir, &unit), false);
+            }
+        }
+        for t in SESSION_TARGETS {
+            for e in fs::read_dir(dir.join(format!("{t}.wants"))).into_iter().flatten().flatten() {
+                let unit = e.file_name().to_string_lossy().into_owned();
+                // A link to a package unit; its text says what it runs.
+                let text = fs::read_to_string(e.path()).unwrap_or_default();
+                add(unit, &text, true, false);
+            }
+        }
+        for unit in crate::config::load(&crate::config::path(home)).disabled_units {
+            let text = ["/usr/lib/systemd/user", "/etc/systemd/user"].iter().find_map(|d| fs::read_to_string(Path::new(d).join(&unit)).ok()).unwrap_or_default();
+            add(unit, &text, false, true);
+        }
+        out
+    }
+
+    fn hypr_dir(home: &Path) -> PathBuf {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("hypr")
+    }
+
+    /// `exec-once` lines in the user's Hyprland config files.
+    fn hyprland(home: &Path) -> Vec<Entry> {
+        let mut out = vec![];
+        for e in fs::read_dir(hypr_dir(home)).into_iter().flatten().flatten() {
+            let file = e.file_name().to_string_lossy().into_owned();
+            if !file.ends_with(".conf") || file.contains(':') || !e.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            for (cmd, on) in hypr_execs(&fs::read_to_string(e.path()).unwrap_or_default()) {
+                out.push(Entry { id: format!("hypr:{file}:{cmd}"), name: command_name(&cmd), detail: cmd, kind: "Hyprland", on, admin: false });
+            }
+        }
+        out
+    }
+
+    fn set_unit(home: &Path, unit: &str, on: bool) -> Result<(), String> {
+        if !valid_unit(unit) || plumbing(unit) {
+            return Err("Unknown startup entry".into());
+        }
+        let o = crate::util::run_for("systemctl", &["--user", if on { "enable" } else { "disable" }, unit], crate::util::SCAN_TIMEOUT)?;
+        if !o.status.success() {
+            return Err(String::from_utf8_lossy(&o.stderr).trim().to_string());
+        }
+        // A package unit vanishes from the list once disabled; remember it.
+        if !systemd_dir(home).join(unit).is_file() {
+            let file = crate::config::path(home);
+            let mut cfg = crate::config::load(&file);
+            cfg.disabled_units.retain(|u| u != unit);
+            if !on {
+                cfg.disabled_units.push(unit.to_string());
+            }
+            crate::config::save(&file, &cfg).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn set_hypr(home: &Path, rest: &str, on: bool) -> Result<(), String> {
+        let (file, cmd) = rest.split_once(':').ok_or("Unknown startup entry")?;
+        if !file.ends_with(".conf") || file.contains(['/', '\\']) || file.starts_with('.') {
+            return Err("Unknown startup entry".into());
+        }
+        let path = hypr_dir(home).join(file);
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err("The Hyprland file is a link, not changed".into());
+        }
+        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let new = hypr_toggle(&text, cmd, on).ok_or("The line changed; scan again")?;
+        // Write a copy, then swap it in: a cut-off write never breaks the config.
+        let tmp = path.with_extension("conf.headroom-tmp");
+        fs::write(&tmp, new).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| e.to_string())
+    }
+
     pub fn set(home: &Path, id: &str, on: bool) -> Result<(), String> {
+        if let Some(unit) = id.strip_prefix("unit:") {
+            return set_unit(home, unit, on);
+        }
+        if let Some(rest) = id.strip_prefix("hypr:") {
+            return set_hypr(home, rest, on);
+        }
         if !safe_file(id) {
             return Err("Unknown startup entry".into());
         }
@@ -162,7 +366,7 @@ mod imp {
     use super::*;
     use crate::util::output;
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     fn uid() -> String {
         output("id", &["-u"]).unwrap_or_default().trim().to_string()
@@ -189,18 +393,42 @@ mod imp {
         Some((label, program.unwrap_or_default()))
     }
 
+    /// Launch agent folders: the user's, the shared one apps install into, and
+    /// agents inside apps (macOS shows these as "background items").
+    fn agent_plists(home: &Path) -> Vec<PathBuf> {
+        let mut dirs = vec![home.join("Library/LaunchAgents"), PathBuf::from("/Library/LaunchAgents")];
+        for app in fs::read_dir("/Applications").into_iter().flatten().flatten() {
+            dirs.push(app.path().join("Contents/Library/LaunchAgents"));
+        }
+        dirs.iter()
+            .flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "plist") && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+            .collect()
+    }
+
+    /// A plist `set` may act on: one `agent_plists` found.
+    fn known_agent(home: &Path, path: &str) -> Option<PathBuf> {
+        agent_plists(home).into_iter().find(|p| p.to_string_lossy() == path)
+    }
+
     pub fn list(home: &Path) -> Result<Vec<Entry>, String> {
         let disabled = parse_disabled(&output("launchctl", &["print-disabled", &format!("gui/{}", uid())]).unwrap_or_default());
+        // Agents inside apps only run once the app registers them: listed if loaded or switched off.
+        let loaded: Vec<String> = output("launchctl", &["list"]).unwrap_or_default().lines().filter_map(|l| l.split('\t').nth(2).map(String::from)).collect();
         let mut out = vec![];
-        for e in fs::read_dir(home.join("Library/LaunchAgents")).into_iter().flatten().flatten() {
-            let file = e.file_name().to_string_lossy().into_owned();
-            if !file.ends_with(".plist") || file.starts_with('.') {
+        for plist in agent_plists(home) {
+            let Some((label, program)) = label(&plist) else { continue };
+            let in_app = plist.starts_with("/Applications");
+            let off = disabled.contains(&label);
+            if in_app && !off && !loaded.contains(&label) {
                 continue;
             }
-            if let Some((label, program)) = label(&e.path()) {
-                let on = !disabled.contains(&label);
-                out.push(Entry { id: format!("agent:{file}"), name: label, detail: program, kind: "Launch agent", on, admin: false });
+            if out.iter().any(|e: &Entry| e.name == label) {
+                continue;
             }
+            let kind = if in_app { "Background item" } else { "Launch agent" };
+            out.push(Entry { id: format!("agent:{}", plist.display()), name: label, detail: program, kind, on: !off, admin: false });
         }
         for (name, path) in login_items() {
             out.push(Entry { id: format!("login:{name}"), name, detail: path, kind: "Login item", on: true, admin: false });
@@ -216,11 +444,8 @@ mod imp {
     }
 
     pub fn set(home: &Path, id: &str, on: bool) -> Result<(), String> {
-        if let Some(file) = id.strip_prefix("agent:") {
-            if file.contains('/') || !file.ends_with(".plist") {
-                return Err("Unknown startup entry".into());
-            }
-            let plist = home.join("Library/LaunchAgents").join(file);
+        if let Some(path) = id.strip_prefix("agent:") {
+            let plist = known_agent(home, path).ok_or("Unknown startup entry")?;
             let (label, _) = label(&plist).ok_or("Could not read the launch agent")?;
             let domain = format!("gui/{}", uid());
             let target = format!("{domain}/{label}");
@@ -261,6 +486,9 @@ struct WinRow {
     name: String,
     cmd: String,
     off: bool,
+    /// Scheduled tasks: whether changing it needs the admin prompt.
+    #[serde(default)]
+    admin: Option<bool>,
 }
 
 /// Windows listing JSON -> entries. Ids keep the scope so `set` knows the key.
@@ -272,18 +500,28 @@ pub fn parse_windows(json: &str) -> Vec<Entry> {
         .unwrap_or_default();
     rows.into_iter()
         .filter(|r| !r.name.is_empty() && !r.name.contains(['"', '\\']))
+        .filter(|r| r.kind != "task" || task_ref(&format!("{}:{}", r.scope, r.name)).is_some())
         .map(|r| {
             let folder = r.kind == "folder";
+            let task = r.kind == "task";
             Entry {
                 id: format!("{}:{}:{}", r.kind, r.scope, r.name),
                 name: if folder { r.name.trim_end_matches(".lnk").to_string() } else { r.name.clone() },
                 detail: r.cmd,
-                kind: if folder { "Startup folder" } else { "Run key" },
+                kind: if folder { "Startup folder" } else if task { "Scheduled task" } else { "Run key" },
                 on: !r.off,
-                admin: r.scope != "HKCU" && r.scope != "user",
+                admin: r.admin.unwrap_or(r.scope != "HKCU" && r.scope != "user"),
             }
         })
         .collect()
+}
+
+/// A scheduled task id's rest ("\\Vendor\\:Updater") -> (folder, name), both safe
+/// inside single quotes in PowerShell: no quotes, no line breaks.
+pub fn task_ref(rest: &str) -> Option<(&str, &str)> {
+    let (path, name) = rest.split_once(':')?;
+    let ok = |s: &str| !s.is_empty() && !s.contains(['\'', '"', '`', '\n', '\r', '\0']);
+    (ok(path) && ok(name) && path.starts_with('\\') && path.ends_with('\\') && !name.contains('\\')).then_some((path, name))
 }
 
 /// The StartupApproved key for a Windows entry id, and the value name.
@@ -315,6 +553,10 @@ foreach($s in @(@('HKCU',"HKCU:\$b\Run","HKCU:\$ap\Run"),@('HKLM',"HKLM:\$b\Run"
 foreach($f in @(@('user',[Environment]::GetFolderPath('Startup'),"HKCU:\$ap\StartupFolder"),@('common',[Environment]::GetFolderPath('CommonStartup'),"HKLM:\$ap\StartupFolder"))){
  $a=Get-Item -LiteralPath $f[2] -EA SilentlyContinue
  foreach($x in Get-ChildItem -LiteralPath $f[1] -File -EA SilentlyContinue){ if($x.Name -eq 'desktop.ini'){continue}; $v=$null; if($a){$v=$a.GetValue($x.Name)}; $out+=[pscustomobject]@{scope=$f[0];kind='folder';name=$x.Name;cmd=$x.FullName;off=[bool]($v -and ($v[0] -band 1))} } }
+$me="$env:USERDOMAIN\$env:USERNAME"
+foreach($t in Get-ScheduledTask -EA SilentlyContinue){ if($t.TaskPath -like '\Microsoft\*'){continue}
+ if(!($t.Triggers | ? { $_.CimClass.CimClassName -in 'MSFT_TaskLogonTrigger','MSFT_TaskBootTrigger' })){continue}
+ $u=[string]$t.Principal.UserId; $out+=[pscustomobject]@{scope=$t.TaskPath;kind='task';name=$t.TaskName;cmd=[string](($t.Actions | % { $_.Execute }) -join ' ');off=($t.State -eq 'Disabled');admin=!($u -eq $env:USERNAME -or $u -eq $me)} }
 ConvertTo-Json -InputObject @($out) -Compress"#;
 
     pub fn list(_home: &Path) -> Result<Vec<Entry>, String> {
@@ -325,6 +567,17 @@ ConvertTo-Json -InputObject @($out) -Compress"#;
     }
 
     pub fn set(_home: &Path, id: &str, on: bool) -> Result<(), String> {
+        if let Some(rest) = id.strip_prefix("task:") {
+            let (path, name) = task_ref(rest).ok_or("Unknown startup entry")?;
+            // Both were checked: no quotes, so single quotes keep them literal.
+            let cmd = format!("{}-ScheduledTask -TaskPath '{path}' -TaskName '{name}' -EA Stop | Out-Null", if on { "Enable" } else { "Disable" });
+            let o = run_for("powershell", &["-NoProfile", "-NonInteractive", "-Command", &cmd], SCAN_TIMEOUT)?;
+            if o.status.success() {
+                return Ok(());
+            }
+            // Tasks of other accounts or of the system: again with the admin prompt.
+            return crate::win::run_and_wait("powershell.exe", &format!("-NoProfile -NonInteractive -Command \"{cmd}\""), true);
+        }
         let (key, name) = windows_approved(id).ok_or("Unknown startup entry")?;
         // 02... = on, 03... = off: the flag Task Manager writes.
         let data = if on { "020000000000000000000000" } else { "030000000000000000000000" };
@@ -391,6 +644,30 @@ mod tests {
     }
 
     #[test]
+    fn user_services() {
+        let unit = "[Unit]\nDescription=T3\n[Service]\nExecStart=-/home/u/.t3/t3 run\n[Install]\nWantedBy=default.target\n";
+        assert_eq!(parse_unit(unit), ("/home/u/.t3/t3 run".into(), true));
+        assert!(!parse_unit("[Service]\nExecStart=x\n[Install]\nWantedBy=sockets.target\n").1);
+        assert!(!parse_unit("[Service]\nExecStart=x\n").1);
+        assert!(plumbing("pipewire-pulse.service") && plumbing("omarchy-crash-watch.service") && !plumbing("syncthing.service"));
+        assert!(valid_unit("syncthing@u.service") && !valid_unit("x.socket") && !valid_unit("-x.service") && !valid_unit("a b.service"));
+    }
+
+    #[test]
+    fn hyprland_exec_once() {
+        let conf = "# exec-once = uwsm-app -- my-service\nexec-once = uwsm-app -- mako\n  exec-once=[workspace 2 silent] /opt/Slack/slack -s\nexec = waybar\n";
+        assert_eq!(hypr_execs(conf), vec![("uwsm-app -- mako".into(), true), ("[workspace 2 silent] /opt/Slack/slack -s".into(), true)]);
+        let off = hypr_toggle(conf, "[workspace 2 silent] /opt/Slack/slack -s", false).unwrap();
+        assert!(off.contains("  # headroom-off: exec-once = [workspace 2 silent] /opt/Slack/slack -s\n"));
+        assert!(off.starts_with("# exec-once = uwsm-app -- my-service\nexec-once = uwsm-app -- mako\n") && off.ends_with("exec = waybar\n"));
+        assert_eq!(hypr_execs(&off)[1].1, false);
+        assert_eq!(hypr_toggle(&off, "[workspace 2 silent] /opt/Slack/slack -s", true).unwrap(), conf.replace("exec-once=[", "exec-once = ["));
+        assert_eq!(hypr_toggle(conf, "nope", false), None);
+        assert_eq!(command_name("uwsm-app -- mako"), "mako");
+        assert_eq!(command_name("[workspace 2 silent] /opt/Slack/slack -s"), "slack");
+    }
+
+    #[test]
     fn reads_disabled_launch_agents() {
         let text = "disabled services = {\n\t\"com.google.keystone.agent\" => disabled\n\t\"com.spotify.webhelper\" => enabled\n\t\"com.old\" => true\n}\n";
         assert_eq!(parse_disabled(text), vec!["com.google.keystone.agent", "com.old"]);
@@ -408,6 +685,13 @@ mod tests {
         assert_eq!(windows_approved(&e[0].id), Some((r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", "Discord")));
         assert_eq!(windows_approved("folder:common:Tool.lnk").map(|k| k.0), Some(r"HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"));
         assert!(windows_approved("run:HKCU:").is_none() && windows_approved("bogus").is_none());
+        let tasks = r#"[{"scope":"\\Mozilla\\","kind":"task","name":"Firefox Background Update","cmd":"C:\\x\\ff.exe","off":true,"admin":false},
+                       {"scope":"\\","kind":"task","name":"bad'name","cmd":"x","off":false,"admin":true}]"#;
+        let t = parse_windows(tasks);
+        assert_eq!(t.len(), 1, "names that could break out of quotes are skipped");
+        assert_eq!((t[0].kind, t[0].on, t[0].admin), ("Scheduled task", false, false));
+        assert_eq!(task_ref(t[0].id.strip_prefix("task:").unwrap()), Some(("\\Mozilla\\", "Firefox Background Update")));
+        assert!(task_ref("\\:a`b").is_none() && task_ref("Mozilla:x").is_none());
         // A single row comes back as an object.
         assert_eq!(parse_windows(r#"{"scope":"HKCU","kind":"run","name":"A","cmd":"a","off":false}"#).len(), 1);
     }

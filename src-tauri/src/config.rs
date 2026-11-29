@@ -9,6 +9,9 @@ pub struct Config {
     /// macOS login items Headroom switched off: (name, app path), to switch them on again.
     #[serde(default)]
     pub disabled_login_items: Vec<(String, String)>,
+    /// Linux user services from packages that Headroom switched off, so they stay listed.
+    #[serde(default)]
+    pub disabled_units: Vec<String>,
 }
 
 pub fn path(home: &Path) -> PathBuf {
