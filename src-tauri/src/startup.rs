@@ -660,7 +660,7 @@ mod tests {
         let off = hypr_toggle(conf, "[workspace 2 silent] /opt/Slack/slack -s", false).unwrap();
         assert!(off.contains("  # headroom-off: exec-once = [workspace 2 silent] /opt/Slack/slack -s\n"));
         assert!(off.starts_with("# exec-once = uwsm-app -- my-service\nexec-once = uwsm-app -- mako\n") && off.ends_with("exec = waybar\n"));
-        assert_eq!(hypr_execs(&off)[1].1, false);
+        assert!(!hypr_execs(&off)[1].1);
         assert_eq!(hypr_toggle(&off, "[workspace 2 silent] /opt/Slack/slack -s", true).unwrap(), conf.replace("exec-once=[", "exec-once = ["));
         assert_eq!(hypr_toggle(conf, "nope", false), None);
         assert_eq!(command_name("uwsm-app -- mako"), "mako");
