@@ -30,7 +30,10 @@ m.setdefault("notes", f"Headroom {ver}")
 m["pub_date"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 url = lambda f: f"https://github.com/{repo}/releases/download/v{ver}/{f}"
 targets = {
-    f"Headroom_{ver}_amd64.AppImage": ["linux-x86_64"],
+    # The updater looks for "<os>-<arch>-<package type>" first, then "<os>-<arch>".
+    f"Headroom_{ver}_amd64.AppImage": ["linux-x86_64", "linux-x86_64-appimage"],
+    f"Headroom_{ver}_amd64.deb": ["linux-x86_64-deb"],
+    f"Headroom-{ver}-1.x86_64.rpm": ["linux-x86_64-rpm"],
     f"Headroom_{ver}_x64-setup.exe": ["windows-x86_64"],
     f"Headroom_{ver}_universal.app.tar.gz": ["darwin-aarch64", "darwin-x86_64"],
 }

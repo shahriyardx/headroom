@@ -33,7 +33,7 @@ Installed copies of Headroom update themselves from the latest GitHub release. E
 - **The updater key** at `~/.config/headroom-release/updater.key` on every machine that builds a release (copy it to the Mac too). The build scripts sign the update files with it. Keep a backup somewhere safe and never commit it: if it is lost, installed copies can never update again. The matching public key is in `tauri.conf.json`.
 - **`./publish.sh`** after each build. It uploads that machine's files to the release `v<version>` (made if missing) and adds them to `latest.json`. Run it on Linux after `./build-linux.sh` and `./build-windows.sh`, and on the Mac with `./build-mac.sh --upload`.
 
-The `.deb` and `.rpm` packages do not update themselves; Headroom shows a link to the new version instead.
+The `.deb` and `.rpm` packages update themselves too: Headroom downloads the new package and installs it after a password prompt. A build without a package (`install.sh`) shows a link to the new version instead.
 
 ## Safety rules
 

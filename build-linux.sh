@@ -42,7 +42,8 @@ docker run --rm \
     out=dist/release
     mkdir -p "$out"
     cp /target/release/bundle/appimage/*_"$VER"_*.AppImage /target/release/bundle/appimage/*_"$VER"_*.AppImage.sig \
-       /target/release/bundle/deb/*_"$VER"_*.deb /target/release/bundle/rpm/*-"$VER"-*.rpm "$out/"
+       /target/release/bundle/deb/*_"$VER"_*.deb /target/release/bundle/deb/*_"$VER"_*.deb.sig \
+       /target/release/bundle/rpm/*-"$VER"-*.rpm /target/release/bundle/rpm/*-"$VER"-*.rpm.sig "$out/"
     (cd "$out" && sha256sum ./*_"$VER"_*.AppImage ./*_"$VER"_*.deb ./*-"$VER"-*.rpm > SHA256SUMS-linux.txt)
     chown -R "$HOST_UID:$HOST_GID" "$out" node_modules build .svelte-kit 2>/dev/null || true
   '
