@@ -67,6 +67,8 @@ export const GROUPS: Record<string, Group> = {
   leftovers: { label: 'Leftovers of removed apps', icon: 'ghost', area: 'leftovers', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
   iphone_backups: { label: 'iPhone backups', icon: 'phone', area: 'iphone', note: (l) => `${plural(l.length, 'backup')} · ${l.map((i) => i.name).filter((n, k, a) => a.indexOf(n) === k).join(', ')}` },
   dup_copy: { label: 'Duplicate copies', icon: 'copy', area: 'duplicates', note: (l) => plural(l.length, 'copy') },
+  snap_old: { label: 'Old snap versions', icon: 'pkg', area: 'packages', note: (l) => `${l[0].meta} · the version you use stays` },
+  flatpak_unused: { label: 'Unused Flatpak runtimes', icon: 'pkg', area: 'packages', note: () => 'No installed app needs them' },
   temp: { label: 'Temporary files', icon: 'pkg', area: 'packages', note: (l) => l[0].meta ?? 'Older than a day' },
   win_update: { label: 'Windows Update downloads', icon: 'pkg', area: 'packages', note: () => 'Updates Windows already installed' },
   error_reports: { label: 'Error reports', icon: 'log', area: 'logs', note: () => 'Reports from apps that stopped working' },

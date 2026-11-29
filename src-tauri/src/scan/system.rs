@@ -123,12 +123,88 @@ pub fn scan_packages(seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
     out
 }
 
+/// Linux: old pacman package versions, old snap versions, unused Flatpak runtimes.
 #[cfg(not(any(target_os = "macos", windows)))]
-pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Option<Item> {
-    if !on_path("paccache") {
-        return None;
+pub fn scan_packages(_seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
+    let mut out = vec![];
+    if on_path("paccache") {
+        out.extend(output("paccache", &["-dk2"]).and_then(|o| packages_item(&o)));
     }
-    packages_item(&output("paccache", &["-dk2"])?)
+    if on_path("snap") {
+        let old = parse_snap_disabled(&output("snap", &["list", "--all"]).unwrap_or_default());
+        let size: u64 = old.iter().filter_map(|(n, r)| std::fs::metadata(format!("/var/lib/snapd/snaps/{n}_{r}.snap")).ok()).map(|m| m.len()).sum();
+        if size >= 1_000_000 {
+            out.push(
+                Item::new("packages", "snap_old", "Old snap versions", size, Risk::Safe, Action::Root(SNAP_OLD))
+                    .meta(format!("{} old version{}", old.len(), if old.len() == 1 { "" } else { "s" }))
+                    .why(vec![Reason::ok("Snap keeps these after updates, switched off"), Reason::ok("The version you use stays")]),
+            );
+        }
+    }
+    if on_path("flatpak") {
+        // `yes n` answers its prompt: it lists what it would remove and stops
+        // (exit 1, so `true` keeps the listing).
+        let prompt = output("sh", &["-c", "yes n | flatpak uninstall --unused 2>&1; true"]).unwrap_or_default();
+        let size = flatpak_unused_size(&prompt, &output("flatpak", &["list", "--columns=ref,size"]).unwrap_or_default());
+        if size >= 1_000_000 {
+            out.push(
+                Item::new("packages", "flatpak_unused", "Unused Flatpak runtimes", size, Risk::Safe, Action::Run("flatpak".into(), vec!["uninstall".into(), "--unused".into(), "-y".into(), "--noninteractive".into()]))
+                    .meta("No installed app needs them")
+                    .why(vec![Reason::ok("Left behind when apps were removed or updated"), Reason::ok("Flatpak installs them again if an app needs them")]),
+            );
+        }
+    }
+    out
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// Removes every switched-off snap revision. Fixed text, run as root.
+pub const SNAP_OLD: &str = r#"snap list --all | awk '$NF ~ /disabled/ {print $1, $3}' | while read -r n r; do snap remove "$n" --revision="$r"; done"#;
+
+#[cfg(any(target_os = "linux", test))]
+/// `snap list --all` -> (name, revision) of switched-off (old) revisions.
+pub fn parse_snap_disabled(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            (w.len() >= 6 && w[w.len() - 1].split(',').any(|n| n == "disabled")).then(|| (w[0].to_string(), w[2].to_string()))
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// "763.9 kB" -> bytes (Flatpak's units are powers of 1000).
+pub fn parse_si(s: &str) -> u64 {
+    let num: String = s.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let unit = s[num.len()..].trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+    let mult = match unit.chars().next() {
+        Some('k') | Some('K') => 1e3,
+        Some('M') => 1e6,
+        Some('G') => 1e9,
+        Some('T') => 1e12,
+        _ => 1.0,
+    };
+    (num.parse::<f64>().unwrap_or(0.0) * mult).round() as u64
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// The listed size of the runtimes `flatpak uninstall --unused` would remove.
+/// `prompt` is its listing (" 1.\t\tID\tBranch\tOp"), `list` is `flatpak list --columns=ref,size`.
+pub fn flatpak_unused_size(prompt: &str, list: &str) -> u64 {
+    let unused: Vec<(&str, &str)> = prompt
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').map(str::trim).filter(|f| !f.is_empty()).collect();
+            let numbered = f.first().is_some_and(|n| n.ends_with('.') && n[..n.len() - 1].bytes().all(|b| b.is_ascii_digit()));
+            (numbered && f.len() >= 3).then(|| (f[1], f[2]))
+        })
+        .collect();
+    list.lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter(|(r, _)| unused.iter().any(|(id, branch)| r.starts_with(&format!("{id}/")) && r.ends_with(&format!("/{branch}"))))
+        .map(|(_, size)| parse_si(size))
+        .sum()
 }
 
 /// macOS: Homebrew's download cache and old versions (`brew cleanup`).
@@ -216,6 +292,27 @@ mod tests {
         let er = error_reports_item(&wer, &seen).unwrap();
         assert_eq!((er.area, er.group), ("logs", "error_reports"));
         assert_eq!(er.action, Action::EmptyDirs(vec![wer.join("ReportArchive")]));
+    }
+
+    #[test]
+    fn old_snap_revisions() {
+        let list = "Name    Version   Rev    Tracking       Publisher   Notes\n\
+                    core20  20230801  2015   latest/stable  canonical✓  base,disabled\n\
+                    core20  20240111  2182   latest/stable  canonical✓  base\n\
+                    firefox 120.0     3504   latest/stable  mozilla✓    disabled\n\
+                    firefox 121.0     3600   latest/stable  mozilla✓    -\n";
+        assert_eq!(parse_snap_disabled(list), vec![("core20".to_string(), "2015".to_string()), ("firefox".to_string(), "3504".to_string())]);
+        assert!(parse_snap_disabled("No snaps are installed yet.").is_empty());
+    }
+
+    #[test]
+    fn unused_flatpak_runtimes() {
+        let prompt = "\n\n 1.\t   \torg.freedesktop.Platform.openh264\t2.4.1\tr\n 2.\t   \torg.gnome.Platform\t46\tr\n\nProceed with these changes to the system installation? [Y/n]: n\n";
+        let list = "org.freedesktop.Platform.openh264/x86_64/2.4.1\t763.9\u{a0}kB\norg.freedesktop.Platform.openh264/x86_64/2.5.1\t789.5 kB\norg.gnome.Platform/x86_64/46\t1.2?GB\n";
+        assert_eq!(flatpak_unused_size(prompt, list), 763_900 + 1_200_000_000);
+        assert_eq!(flatpak_unused_size("Nothing unused to uninstall\n", list), 0);
+        assert_eq!(parse_si("12 B"), 12);
+        assert_eq!(parse_si("1.5 MB"), 1_500_000);
     }
 
     #[test]

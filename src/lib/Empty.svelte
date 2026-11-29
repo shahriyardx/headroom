@@ -17,7 +17,7 @@
     app_caches: ['App caches are small', 'Big caches from your apps show up here.', '~/.cache'],
     logs: ['Logs are small', 'The system journal is under 200 MB.', 'systemd journal'],
     trash: ['Trash is empty', 'Files you delete in other apps show up here.', '~/.local/share/Trash'],
-    packages: ['No old packages', 'Old versions in the pacman cache show up here.', '/var/cache/pacman/pkg'],
+    packages: ['No old packages', 'Old package versions, old snap versions and unused Flatpak runtimes show up here.', 'pacman, snap, Flatpak'],
     large_files: ['No large files', 'Files over 1 GB in your home folder show up here.', '~'],
     duplicates: ['No duplicates', 'Exact copies of files over 1 MB show up here.', '~'],
     leftovers: ['No leftovers', 'Settings and data of apps you removed show up here after 90 days unused.', '~/.config, ~/.local/share'],
