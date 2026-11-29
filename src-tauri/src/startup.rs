@@ -82,10 +82,16 @@ pub fn with_hidden(text: &str, hidden: bool) -> String {
     out.join("\n") + "\n"
 }
 
-/// An autostart file name Headroom will touch: one plain `.desktop` file name.
+/// An autostart file name Headroom will touch: one plain file name. Not only
+/// `.desktop`: systemd's autostart generator also runs renamed files such as
+/// `app.desktop.disabled`, and skips only hidden and backup names (as here).
 #[cfg(any(target_os = "linux", test))]
 fn safe_file(name: &str) -> bool {
-    name.ends_with(".desktop") && !name.contains(['/', '\\']) && !name.starts_with('.')
+    const BACKUP: [&str; 17] = [
+        ".bak", ".old", ".new", ".swp", ".rpmnew", ".rpmsave", ".rpmorig", ".dpkg-old", ".dpkg-new", ".dpkg-tmp", ".dpkg-dist", ".dpkg-bak",
+        ".dpkg-backup", ".dpkg-remove", ".ucf-new", ".ucf-old", ".ucf-dist",
+    ];
+    !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.') && !name.ends_with('~') && !BACKUP.iter().any(|s| name.ends_with(s))
 }
 
 #[cfg(target_os = "linux")]
@@ -375,9 +381,13 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_desktop_file_names() {
+    fn file_names_systemd_also_runs() {
         assert!(safe_file("syncthing.desktop"));
-        assert!(!safe_file("../x.desktop") && !safe_file("a/b.desktop") && !safe_file("x.sh"));
+        // systemd runs renamed files too ("turned off" by hand, still starts).
+        assert!(safe_file("surfshark.desktop.disabled") && safe_file("app"));
+        assert!(!safe_file("../x.desktop") && !safe_file("a/b.desktop") && !safe_file(".x.desktop"));
+        // Backup names systemd skips.
+        assert!(!safe_file("x.desktop.bak") && !safe_file("x.desktop~") && !safe_file("x.desktop.dpkg-old"));
     }
 
     #[test]
