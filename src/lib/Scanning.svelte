@@ -12,7 +12,7 @@
     { key: 'toolchains', label: 'Toolchains', icon: 'wrench', areas: ['toolchains'] },
     { key: 'app_caches', label: 'App caches', icon: 'globe', areas: ['app_caches'] },
     { key: 'projects', label: 'Projects', icon: 'folder', areas: ['projects'] },
-    { key: 'large_files', label: 'Large files', icon: 'file', areas: ['large_files'] },
+    { key: 'large_files', label: 'Large files and downloads', icon: 'file', areas: ['large_files', 'downloads'] },
     { key: 'docker', label: 'Docker', icon: 'box', areas: ['docker'] },
   ];
   const C = 210, R0 = 78, STEP = 22, MAX_DOTS = 26;

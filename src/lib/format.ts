@@ -23,6 +23,6 @@ export const tilde = (p: string) => p.replace(/^\/home\/[^/]+|^\/Users\/[^/]+|^[
 /** Path shown under a row name: the parent folder for projects and files, else the path itself. */
 export function where(item: Item, home: string): string {
   if (!item.path) return '';
-  const p = item.area === 'projects' || item.area === 'large_files' ? dirname(item.path) : item.path;
+  const p = item.area === 'projects' || item.area === 'large_files' || item.area === 'downloads' ? dirname(item.path) : item.path;
   return short(p, home);
 }

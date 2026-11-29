@@ -1,6 +1,7 @@
 pub mod docker;
 pub mod duplicates;
 pub mod iphone;
+pub mod downloads;
 pub mod leftovers;
 pub mod projects;
 pub mod system;
@@ -242,6 +243,9 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             let b = iphone::scan_backups(&iphone::backup_roots(home), now, &seen);
             done("iphone", &b);
             v.extend(b);
+            let dl = downloads::find(&downloads::dir(home), now, &seen);
+            done("downloads", &dl);
+            v.extend(dl);
             v
         });
 
@@ -268,9 +272,12 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
         }
         match sys.join() {
             Ok(v) => items.extend(v),
-            Err(_) => errors.extend(crashed(&["logs", "trash", "packages", "iphone"])),
+            Err(_) => errors.extend(crashed(&["logs", "trash", "packages", "iphone", "downloads"])),
         }
     });
+    // A big old download is listed once, under Old downloads, not also under Large files.
+    let old_downloads: HashSet<String> = items.iter().filter(|i| i.area == "downloads").filter_map(|i| i.path.clone()).collect();
+    items.retain(|i| i.area != "large_files" || !i.path.as_ref().is_some_and(|p| old_downloads.contains(p)));
 
     // Leftovers need to know every installed app, so they come last.
     let claimed = claimed_names(&items);
