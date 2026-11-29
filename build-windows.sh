@@ -73,5 +73,5 @@ bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundle
 out=dist/release
 mkdir -p "$out"
 cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$ver"_*-setup.exe* "$out/"
-(cd "$out" && sha256sum ./*_"$ver"_*-setup.exe > SHA256SUMS-windows.txt)
+(cd "$out" && sha256sum ./Headroom_"$ver"_*-setup.exe > SHA256SUMS-windows.txt)
 ls -lh "$out"/*_"$ver"_*-setup.exe
