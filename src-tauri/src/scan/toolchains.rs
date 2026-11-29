@@ -99,12 +99,16 @@ pub fn scan_toolchains(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<It
 /// Windows: apps keep caches inside their own AppData folders.
 #[cfg(windows)]
 pub fn scan_app_caches(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
-    win_app_caches(&[home.join(r"AppData\Local"), home.join(r"AppData\Roaming")], seen)
+    win_app_caches(&[home.join(r"AppData\Local"), home.join(r"AppData\LocalLow"), home.join(r"AppData\Roaming")], seen)
 }
 
-/// Folder names apps use for caches they rebuild (Chromium, Electron and others).
+/// Folder names apps use for caches they rebuild: Chromium and Electron apps,
+/// Firefox and Zen (`cache2`), and graphics drivers' shader caches.
 #[cfg(any(windows, test))]
-const WIN_CACHE_NAMES: &[&str] = &["Cache", "Code Cache", "GPUCache", "CachedData", "DawnCache", "DawnGraphiteCache", "GrShaderCache", "ShaderCache"];
+const WIN_CACHE_NAMES: &[&str] = &[
+    "Cache", "Code Cache", "GPUCache", "CachedData", "DawnCache", "DawnGraphiteCache", "GrShaderCache", "ShaderCache", "cache2", "D3DSCache",
+    "DXCache", "DxcCache", "GLCache",
+];
 
 /// AppData folders that are not one app's: Store apps, installs, temp files,
 /// and developer caches shown under Toolchains.
@@ -138,12 +142,18 @@ pub fn win_app_caches(roots: &[PathBuf], seen: &Mutex<HashSet<(u64, u64)>>) -> V
                 continue;
             }
             let mut found = vec![];
-            find(&e.path(), 2, &mut found);
+            if WIN_CACHE_NAMES.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+                found.push(e.path()); // a cache folder at the top (D3DSCache)
+            } else {
+                find(&e.path(), 2, &mut found);
+            }
             for c in found {
                 // "Google\Chrome\...\Cache" belongs to "Google Chrome"; "discord\Cache" to "discord".
                 let rel = c.strip_prefix(root).unwrap_or(&c);
                 let parts: Vec<_> = rel.components().collect();
-                let key = if parts.len() > 2 { root.join(parts[0]).join(parts[1]) } else { root.join(parts[0]) };
+                // "zen\Profiles\..." is Zen's: "Profiles" names no app.
+                let generic = parts.get(1).is_some_and(|p| ["Profiles", "User Data"].iter().any(|g| p.as_os_str().eq_ignore_ascii_case(g)));
+                let key = if parts.len() > 2 && !generic { root.join(parts[0]).join(parts[1]) } else { root.join(parts[0]) };
                 groups.entry(key).or_default().push(c);
             }
         }

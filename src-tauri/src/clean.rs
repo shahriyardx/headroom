@@ -90,6 +90,24 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
             }
             Ok(())
         }
+        Action::EmptyOld(dirs, days) => {
+            let cutoff = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+            for d in dirs.iter().filter(|d| d.exists()) {
+                guard(d, home)?;
+                for e in fs::read_dir(d).map_err(|e| format!("{}: {e}", d.display()))?.flatten() {
+                    let p = e.path();
+                    if crate::scan::leftovers::newest(&p, 3, &mut 2000).is_none_or(|t| t > cutoff) {
+                        continue;
+                    }
+                    // In use: skipped. The next clean gets it.
+                    let _ = match e.file_type() {
+                        Ok(t) if t.is_dir() => fs::remove_dir_all(&p),
+                        _ => fs::remove_file(&p),
+                    };
+                }
+            }
+            Ok(())
+        }
         Action::Run(program, args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let out = run_for(program, &args, CLEAN_TIMEOUT)?;
@@ -162,6 +180,7 @@ fn report(res: &mut CleanResult, it: &Item, r: Result<(), String>, frees: bool, 
 }
 
 /// A readable message for a failed `pkexec` run.
+#[cfg(not(windows))]
 fn root_error(code: Option<i32>, stderr: &str) -> String {
     match code {
         Some(126) => "Password prompt was cancelled".into(),
@@ -190,6 +209,7 @@ pub fn root_command(fixed: &[&str], pkgs: &[String], remove: &str) -> Result<Vec
 }
 
 /// The system's package removal line (only Linux removes packages).
+#[cfg(not(windows))]
 fn remove_line() -> &'static str {
     #[cfg(target_os = "linux")]
     if let Some(t) = crate::apps::pkgs::Tool::current() {
@@ -201,12 +221,22 @@ fn remove_line() -> &'static str {
 /// Clean the items whose ids were picked. Failures never stop the run.
 /// Root commands run together in one pkexec call, so there is one password prompt.
 pub fn clean(items: &[Item], ids: &[String], home: &Path, progress: &dyn Fn(&str, Step)) -> CleanResult {
-    clean_with(items, ids, home, progress, &|args| {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        // Generous limit: the user has to type a password first.
-        let o = run_for("pkexec", &args, CLEAN_TIMEOUT)?;
-        if o.status.success() { Ok(()) } else { Err(root_error(o.status.code(), &String::from_utf8_lossy(&o.stderr))) }
-    })
+    clean_with(items, ids, home, progress, &run_root)
+}
+
+/// Windows: one PowerShell script with the admin prompt.
+#[cfg(windows)]
+fn run_root(args: &[String]) -> Result<(), String> {
+    crate::win::run_and_wait("powershell.exe", &format!("-NoProfile -NonInteractive -Command \"{}\"", args[0]), true)
+}
+
+/// Linux: pkexec with the root command line.
+#[cfg(not(windows))]
+fn run_root(args: &[String]) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Generous limit: the user has to type a password first.
+    let o = run_for("pkexec", &args, CLEAN_TIMEOUT)?;
+    if o.status.success() { Ok(()) } else { Err(root_error(o.status.code(), &String::from_utf8_lossy(&o.stderr))) }
 }
 
 /// `clean` with the root runner passed in, so the order of work can be tested.
@@ -262,6 +292,13 @@ pub fn clean_with(
             .filter_map(|i| match &i.action { Action::Packages(p) => Some(p.clone()), _ => None })
             .flatten()
             .collect();
+        // Windows: the fixed commands are PowerShell, run once with the admin prompt.
+        #[cfg(windows)]
+        let r = {
+            debug_assert!(pkgs.is_empty(), "Windows has no package removal");
+            run_root(&[fixed.join("; ")])
+        };
+        #[cfg(not(windows))]
         let r = root_command(&fixed, &pkgs, remove_line()).and_then(|args| run_root(&args));
         for it in root {
             if r.is_err() && it.group == "app_part" {
@@ -297,6 +334,25 @@ pub fn clean_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_old_keeps_recent_entries() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let tmp = home.join("Temp");
+        fs::create_dir_all(tmp.join("old-dir")).unwrap();
+        fs::write(tmp.join("old-dir/f"), "x").unwrap();
+        fs::write(tmp.join("old.tmp"), "x").unwrap();
+        fs::write(tmp.join("new.tmp"), "x").unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+        for p in ["old-dir/f", "old.tmp"] {
+            fs::File::options().write(true).open(tmp.join(p)).unwrap().set_modified(past).unwrap();
+        }
+        fs::File::open(tmp.join("old-dir")).unwrap().set_modified(past).unwrap();
+        run_action(&Action::EmptyOld(vec![tmp.clone()], 1), home).unwrap();
+        assert!(!tmp.join("old.tmp").exists() && !tmp.join("old-dir").exists());
+        assert!(tmp.join("new.tmp").exists() && tmp.exists());
+    }
     use crate::model::Risk;
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;

@@ -9,7 +9,7 @@ const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.include
 
 /** What the Trash and the logs are called on this system. */
 export const TRASH = IS_WINDOWS ? 'Recycle Bin' : 'Trash';
-const WIN_LABEL: Record<string, string> = { trash: 'Recycle Bin', logs: 'Crash dumps' };
+const WIN_LABEL: Record<string, string> = { trash: 'Recycle Bin', logs: 'Crash reports', packages: 'System files' };
 
 const ALL_AREAS = [
   { key: 'overview', label: 'Overview', icon: 'gauge', section: '' },
@@ -35,9 +35,9 @@ export const OWN_PAGE = ['apps', 'duplicates'];
 /** Files that go to the Trash (or Recycle Bin) instead of being deleted. */
 export const TO_TRASH = ['large_files', 'duplicates', 'leftovers'];
 
-// Windows has no package cache to clean.
+// Windows has no package cache: its "packages" area holds temp files and update downloads.
 export const AREAS = IS_WINDOWS
-  ? ALL_AREAS.filter((a) => a.key !== 'packages').map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label }))
+  ? ALL_AREAS.map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label }))
   : IS_LINUX
     ? ALL_AREAS.filter((a) => a.key !== 'iphone')
     : ALL_AREAS;
@@ -67,6 +67,9 @@ export const GROUPS: Record<string, Group> = {
   leftovers: { label: 'Leftovers of removed apps', icon: 'ghost', area: 'leftovers', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
   iphone_backups: { label: 'iPhone backups', icon: 'phone', area: 'iphone', note: (l) => `${plural(l.length, 'backup')} · ${l.map((i) => i.name).filter((n, k, a) => a.indexOf(n) === k).join(', ')}` },
   dup_copy: { label: 'Duplicate copies', icon: 'copy', area: 'duplicates', note: (l) => plural(l.length, 'copy') },
+  temp: { label: 'Temporary files', icon: 'pkg', area: 'packages', note: (l) => l[0].meta ?? 'Older than a day' },
+  win_update: { label: 'Windows Update downloads', icon: 'pkg', area: 'packages', note: () => 'Updates Windows already installed' },
+  error_reports: { label: 'Error reports', icon: 'log', area: 'logs', note: () => 'Reports from apps that stopped working' },
   app_caches: { label: 'App caches', icon: 'globe', area: 'app_caches', note: (l) => l.slice(0, 3).map((i) => i.name).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '') },
 };
 

@@ -36,8 +36,9 @@
   const WIN: Record<string, [string, string, string]> = {
     toolchains: ['Developer caches are small', 'npm, pnpm, yarn, bun, pip, uv, Go, Cargo, Gradle and NuGet caches show up here.', '~\\AppData'],
     app_caches: ['App caches are small', 'Cache folders inside your apps\' AppData folders show up here.', '~\\AppData'],
-    logs: ['No crash dumps', 'Memory dumps from apps that crashed show up here.', '~\\AppData\\Local\\CrashDumps'],
+    logs: ['No crash reports', 'Crash dumps and error reports show up here.', '~\\AppData\\Local'],
     trash: ['Recycle Bin is empty', 'Files you delete in File Explorer show up here.', 'Recycle Bin'],
+    packages: ['System files are small', 'Temporary files and old Windows Update downloads show up here.', '%TEMP%'],
     apps: ['No apps found', 'Apps from Apps & features show up here.', 'Installed apps'],
     leftovers: ['No leftovers', 'Data of apps you removed shows up here after 90 days unused.', '~\\AppData'],
   };

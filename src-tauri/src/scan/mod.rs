@@ -225,7 +225,12 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             v
         });
         let sys = s.spawn(|| {
-            let parts = [("logs", system::scan_logs(home, &seen)), ("trash", system::scan_trash(home, &seen)), ("packages", system::scan_packages(&seen))];
+            // Each returns one item or a list, depending on the system.
+            let parts: [(&str, Vec<Item>); 3] = [
+                ("logs", system::scan_logs(home, &seen).into_iter().collect()),
+                ("trash", system::scan_trash(home, &seen).into_iter().collect()),
+                ("packages", system::scan_packages(&seen).into_iter().collect()),
+            ];
             let mut v: Vec<Item> = parts
                 .into_iter()
                 .flat_map(|(area, it)| {

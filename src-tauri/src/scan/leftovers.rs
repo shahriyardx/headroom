@@ -45,9 +45,11 @@ pub fn mac_candidate(name: &str) -> bool {
     name.matches('.').count() >= 2 && !name.starts_with("com.apple.") && !name.starts_with("group.com.apple.")
 }
 
-fn newest(dir: &Path, depth: u32, budget: &mut u32) -> Option<SystemTime> {
+/// The newest change time in a folder, looking `depth` levels down and at most
+/// `budget` entries. Works on a file too (its own time).
+pub fn newest(dir: &Path, depth: u32, budget: &mut u32) -> Option<SystemTime> {
     let mut best = fs::metadata(dir).and_then(|m| m.modified()).ok();
-    for e in fs::read_dir(dir).ok()?.flatten() {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         if *budget == 0 {
             break;
         }

@@ -34,6 +34,9 @@ pub enum Action {
     RemoveDir(PathBuf),
     /// Delete everything inside these directories, keep the directories.
     EmptyDirs(Vec<PathBuf>),
+    /// Delete entries inside these directories not changed for this many days.
+    /// Entries in use are skipped quietly (temp folders always have some).
+    EmptyOld(Vec<PathBuf>, u64),
     /// Run a program as the user. Arguments are passed directly, never through a shell.
     Run(String, Vec<String>),
     /// Fixed command run as root through pkexec. Only literals, never user input.

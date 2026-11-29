@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { GROUPS, TO_TRASH, TRASH } from './groups';
+  import { GROUPS, IS_WINDOWS, TO_TRASH, TRASH } from './groups';
   import { app, clean, leaves, sizeOf } from './store.svelte';
   import { bytes } from './format';
 
@@ -24,7 +24,9 @@
     return [...m].map(([name, r]) => ({ name, size: r.size, parts: [...r.parts].join(', ') })).sort((a, b) => b.size - a.size);
   });
   const needsRoot = $derived(
-    chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'deb', 'rpm', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
+    IS_WINDOWS
+      ? chosen.some((l) => l.group === 'win_update')
+      : chosen.some((l) => l.group === 'logs' || l.group === 'packages' || (l.group === 'app_part' && ['package', 'aur', 'deb', 'rpm', 'snap'].includes(parents.get(l.parent ?? '')?.kind ?? ''))),
   );
   const steam = $derived(chosen.some((l) => l.group === 'app_part' && parents.get(l.parent ?? '')?.kind === 'steam'));
   const toTrash = $derived(chosen.some((l) => TO_TRASH.includes(l.area)));
@@ -48,7 +50,7 @@
       {#each rows as r (r.name)}<li><span>{r.name}{#if r.parts}<small>{r.parts}</small>{/if}</span><span>{bytes(r.size)}</span></li>{/each}
       <li><span>Total</span><span>{bytes(total)}</span></li>
     </ul>
-    {#if needsRoot}<div class="hint"><Icon name="lock" />This needs your password. You will see one prompt.</div>{/if}
+    {#if needsRoot}<div class="hint"><Icon name="lock" />{IS_WINDOWS ? 'This needs admin rights. Windows asks once.' : 'This needs your password. You will see one prompt.'}</div>{/if}
     {#if steam}<div class="hint"><Icon name="alert" />Steam opens and asks you to confirm each game.</div>{/if}
     {#if toTrash}<div class="hint"><Icon name="trash" />Files go to the {TRASH}, so you can get them back. Empty the {TRASH} to free the space.</div>{/if}
     <div class="ft">
