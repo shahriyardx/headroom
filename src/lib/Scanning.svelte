@@ -4,7 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import Icon from './Icon.svelte';
   import { app, scan } from './store.svelte';
-  import { bytes, tilde } from './format';
+  import { bytes, secs as fmtSecs, tilde } from './format';
 
   // One ring per scanner, inner to outer. Logs, Trash and Packages share a ring.
   const RINGS = [
@@ -94,7 +94,7 @@
 
 <div class="top" data-tauri-drag-region>
   <h2>{finished ? 'Scan complete' : 'Scanning'}</h2>
-  <div class="r mono">{secs.toFixed(1)} s</div>
+  <div class="r mono">{fmtSecs(secs)}</div>
 </div>
 
 {#if !app.scanning && !app.reveal}
@@ -123,7 +123,7 @@
       </div>
       {#if finished}<button class="btn pri see" onclick={() => (app.reveal = false)}>View results<Icon name="arrow" /></button>{/if}
       <div class="ticker">
-        {#if finished}Done in {secs.toFixed(1)} s · {app.files.toLocaleString()} files checked
+        {#if finished}Done in {fmtSecs(secs)} · {app.files.toLocaleString()} files checked
         {:else if app.path}<b>scanning</b> {short(app.path)}{/if}
       </div>
     </div>

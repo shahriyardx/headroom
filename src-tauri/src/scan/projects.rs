@@ -1,6 +1,6 @@
 use crate::model::{Action, Item, Reason, Risk};
 use crate::rules::{classify, fact_reasons, Facts};
-use crate::util::{ago, days_since, dir_size, FILES, GB};
+use crate::util::{ago, cloud_only, days_since, dir_size, FILES, GB};
 use git2::{Repository, StatusOptions};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashSet};
@@ -63,12 +63,14 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
                     }
                 } else if dir == root && SKIP_AT_HOME.contains(&name.as_str()) {
                     // App data folders (scanned by their own areas), not projects.
-                } else if !name.starts_with('.') && same_disk(&e) {
+                } else if !name.starts_with('.') && same_disk(&e) && !e.metadata().is_ok_and(|m| cloud_only(&m)) {
                     stack.push(path);
                 }
             } else if ft.is_file() {
                 FILES.fetch_add(1, Ordering::Relaxed);
-                let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+                // A cloud file kept online takes no space, and reading it
+                // (the duplicate check) would download it.
+                let len = e.metadata().ok().filter(|m| !cloud_only(m)).map_or(0, |m| m.len());
                 if len >= super::duplicates::MIN {
                     w.files.push((path.clone(), len));
                 }

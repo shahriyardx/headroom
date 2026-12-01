@@ -72,9 +72,15 @@ fn split_exact(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
     classes
 }
 
+/// Two readers: more only fight over the disk, and keep every core busy.
+fn readers() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).build().expect("thread pool"))
+}
+
 /// Split `paths` into groups of 2+ that share `key`.
-fn regroup(paths: Vec<PathBuf>, key: impl Fn(&PathBuf) -> Option<u64> + Sync) -> Vec<Vec<PathBuf>> {
-    let keyed: Vec<(u64, PathBuf)> = paths.into_par_iter().filter_map(|p| key(&p).map(|k| (k, p))).collect();
+fn regroup(paths: Vec<PathBuf>, key: impl Fn(&PathBuf) -> Option<u64> + Sync + Send) -> Vec<Vec<PathBuf>> {
+    let keyed: Vec<(u64, PathBuf)> = readers().install(|| paths.into_par_iter().filter_map(|p| key(&p).map(|k| (k, p))).collect());
     let mut m: HashMap<u64, Vec<PathBuf>> = HashMap::new();
     for (k, p) in keyed {
         m.entry(k).or_default().push(p);

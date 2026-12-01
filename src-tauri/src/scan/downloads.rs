@@ -50,7 +50,7 @@ pub fn find(dir: &Path, now: SystemTime, seen: &Mutex<HashSet<(u64, u64)>>) -> V
             let p = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
             let ft = e.file_type().ok()?;
-            if name.starts_with('.') || ft.is_symlink() {
+            if name.starts_with('.') || ft.is_symlink() || e.metadata().is_ok_and(|m| crate::util::cloud_only(&m)) {
                 return None;
             }
             let days = days_since(last_touched(&p)?, now);

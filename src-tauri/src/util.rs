@@ -102,32 +102,67 @@ pub fn output(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Allocated bytes under `path`. Never follows symlinks. Files with more than one
-/// hard link are counted once per `seen` set (pnpm hard-links packages).
-/// Unreadable entries count as 0.
+/// Windows attributes of cloud placeholders (OneDrive, iCloud, a phone shown in
+/// Explorer): offline, recall on open, recall on data access.
+const OFFLINE: u32 = 0x1000;
+const RECALL_ON_OPEN: u32 = 0x40000;
+const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+
+/// A cloud file kept online, or a cloud folder not listed yet. It takes no
+/// space here, and reading it downloads it. A folder with only some files
+/// online is still entered.
+pub fn cloud_attrs(attrs: u32, dir: bool) -> bool {
+    attrs & if dir { RECALL_ON_OPEN } else { OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS } != 0
+}
+
+/// See `cloud_attrs`. macOS marks iCloud files kept online as "dataless".
+pub fn cloud_only(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    return cloud_attrs(std::os::windows::fs::MetadataExt::file_attributes(meta), meta.is_dir());
+    #[cfg(target_os = "macos")]
+    return std::os::macos::fs::MetadataExt::st_flags(meta) & 0x4000_0000 != 0;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// Allocated bytes under `path`. Never follows symlinks, never counts or opens
+/// cloud files kept online. Files with more than one hard link are counted once
+/// per `seen` set (pnpm hard-links packages). Unreadable entries count as 0.
 pub fn dir_size(path: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
-    let Ok(meta) = fs::symlink_metadata(path) else { return 0 };
-    if meta.file_type().is_symlink() {
+    fs::symlink_metadata(path).map(|m| size_of(path, &m, seen)).unwrap_or(0)
+}
+
+// Children use the folder listing's own data: on Windows that avoids opening every file.
+fn size_of(path: &Path, meta: &fs::Metadata, seen: &Mutex<HashSet<(u64, u64)>>) -> u64 {
+    if meta.file_type().is_symlink() || cloud_only(meta) {
         return 0;
     }
     if meta.is_file() {
         FILES.fetch_add(1, Ordering::Relaxed);
-        return file_bytes(&meta, seen);
+        return file_bytes(meta, seen);
     }
     if !meta.is_dir() {
         return 0;
     }
-    let mut total = dir_bytes(&meta);
+    let mut total = dir_bytes(meta);
     if let Ok(rd) = fs::read_dir(path) {
         for e in rd.flatten() {
-            total += dir_size(&e.path(), seen);
+            if let Ok(m) = e.metadata() {
+                total += size_of(&e.path(), &m, seen);
+            }
         }
     }
     total
 }
 
-/// Bytes a file takes on disk (its length on Windows).
+/// Bytes a file takes on disk (its length on Windows; 0 for cloud files kept online).
 pub fn allocated(meta: &fs::Metadata) -> u64 {
+    if cloud_only(meta) {
+        return 0;
+    }
     #[cfg(unix)]
     return meta.blocks() * 512;
     #[cfg(not(unix))]
@@ -291,6 +326,15 @@ mod tests {
         let s = "==> finished dry run: 53 candidates (disk space saved: 1.09 GiB)";
         assert_eq!(parse_paccache_saved(s), (1.09f64 * 1073741824.0).round() as u64);
         assert_eq!(parse_paccache_saved("==> no candidate packages found for pruning"), 0);
+    }
+
+    #[test]
+    fn cloud_placeholders_are_not_on_disk() {
+        assert!(cloud_attrs(0x400000, false), "OneDrive or phone file kept online");
+        assert!(cloud_attrs(0x1000, false), "offline file");
+        assert!(!cloud_attrs(0x20 | 0x400, false), "local file with a reparse point");
+        assert!(cloud_attrs(0x40000, true), "folder not listed yet");
+        assert!(!cloud_attrs(0x400000, true), "folder with some local files is still entered");
     }
 
     #[test]

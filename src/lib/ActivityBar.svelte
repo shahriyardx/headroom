@@ -3,7 +3,7 @@
   import { cubicOut } from 'svelte/easing';
   import Icon from './Icon.svelte';
   import { app } from './store.svelte';
-  import { bytes } from './format';
+  import { bytes, secs } from './format';
 
   const job = $derived(app.job!);
   const finished = $derived(Object.values(job.steps).filter((s) => s !== 'start').length);
@@ -31,7 +31,7 @@
     {/if}
   </div>
   {#if job.done}
-    <div class="tt">All done<span>{finished} items in {job.secs.toFixed(1)} s</span></div>
+    <div class="tt">All done<span>{finished} items in {secs(job.secs)}</span></div>
     <div class="cur">{app.scanning ? 'Updating the numbers…' : 'Numbers updated'}</div>
   {:else}
     <div class="tt">Cleaning<span>{finished} of {job.ids.length}</span></div>

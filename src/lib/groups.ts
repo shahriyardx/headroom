@@ -4,7 +4,6 @@ export const RISK: Record<Risk, string> = { safe: 'Safe', review: 'Review', care
 
 /** Running on Windows (WebView2). Known before the first scan finishes. */
 export const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows');
-/** Linux has no iPhone backups to find. */
 export const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Linux') && !IS_WINDOWS;
 
 /** What the Trash and the logs are called on this system. */
@@ -37,11 +36,9 @@ export const OWN_PAGE = ['apps', 'duplicates'];
 export const TO_TRASH = ['large_files', 'duplicates', 'leftovers', 'downloads'];
 
 // Windows has no package cache: its "packages" area holds temp files and update downloads.
-export const AREAS = IS_WINDOWS
-  ? ALL_AREAS.map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label }))
-  : IS_LINUX
-    ? ALL_AREAS.filter((a) => a.key !== 'iphone')
-    : ALL_AREAS;
+// iPhone backups are a Mac page only.
+const OWN_OS = IS_WINDOWS || IS_LINUX ? ALL_AREAS.filter((a) => a.key !== 'iphone') : ALL_AREAS;
+export const AREAS = IS_WINDOWS ? OWN_OS.map((a) => ({ ...a, label: WIN_LABEL[a.key] ?? a.label })) : OWN_OS;
 
 const projectsIn = (l: Item[]) => new Set(l.map((i) => i.parent)).size;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

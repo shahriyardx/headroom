@@ -1,4 +1,4 @@
-//! iPhone and iPad backups made by Finder or iTunes (macOS, Windows).
+//! iPhone and iPad backups made by Finder (macOS only).
 
 use crate::model::{Action, Item, Reason, Risk};
 use crate::util::{ago, days_since, dir_size};
@@ -10,11 +10,10 @@ use std::time::SystemTime;
 
 /// Folders that hold one subfolder per backup.
 pub fn backup_roots(home: &Path) -> Vec<PathBuf> {
+    // Mac only: Windows shows only Windows things (iTunes backups are left alone there).
     #[cfg(target_os = "macos")]
     return vec![home.join("Library/Application Support/MobileSync/Backup")];
-    #[cfg(windows)]
-    return vec![home.join(r"AppData\Roaming\Apple Computer\MobileSync\Backup"), home.join(r"Apple\MobileSync\Backup")];
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = home;
         vec![]

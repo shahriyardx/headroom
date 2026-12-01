@@ -8,6 +8,12 @@ export function bytes(n: number): string {
   return `${Math.round(n)} B`;
 }
 
+/** 9 s, 4 min 9 s. */
+export function secs(n: number): string {
+  const s = Math.floor(n);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
 export const pct = (a: number, b: number) => (b > 0 ? Math.max(0, (a / b) * 100) : 0);
 
 function short(path: string, home: string) {

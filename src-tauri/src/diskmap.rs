@@ -2,7 +2,7 @@
 //! `build` measures everything once and keeps folder sizes in memory, so
 //! moving through the map afterwards is instant. Read-only, except `trash`.
 
-use crate::util::{allocated, FILES};
+use crate::util::{allocated, cloud_only, FILES};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -51,7 +51,7 @@ fn measure(dir: &Path, dev: u64, seen: &Mutex<HashSet<(u64, u64)>>, keep: &Mutex
         .map(|e| {
             let Ok(m) = e.metadata() else { return (0, 0) };
             let ft = m.file_type();
-            if ft.is_symlink() {
+            if ft.is_symlink() || cloud_only(&m) {
                 (0, 0)
             } else if ft.is_dir() {
                 if device(&m) != dev { (0, 0) } else { measure(&e.path(), dev, seen, keep) }
