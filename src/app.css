@@ -305,7 +305,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .act .line { position: absolute; left: 0; top: -1px; height: 1px; background: var(--fg); transition: width .5s var(--ease), background .3s; }
 .act.fin .line { background: var(--safe); }
 .act .ring { width: 30px; height: 30px; flex: none; position: relative; }
-.act .ring svg { width: 30px; height: 30px; transform: rotate(-90deg); }
+.act .ring > svg { width: 30px; height: 30px; transform: rotate(-90deg); }
 .act .ring circle { fill: none; stroke-width: 3; }
 .act .ring .trk { stroke: var(--line-2); }
 .act .ring .val { stroke: var(--fg); stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset .5s var(--ease), stroke .3s; }
