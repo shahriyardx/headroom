@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { IS_WINDOWS } from './groups';
   import { app, busy, rescanDocker, scan } from './store.svelte';
 
   type Kind = 'clean' | 'error' | 'filter';
@@ -18,7 +19,7 @@
     logs: ['Logs are small', 'The system journal is under 200 MB.', 'systemd journal'],
     trash: ['Trash is empty', 'Files you delete in other apps show up here.', '~/.local/share/Trash'],
     packages: ['No old packages', 'Old package versions, old snap versions and unused Flatpak runtimes show up here.', 'pacman, snap, Flatpak'],
-    large_files: ['No large files', 'Files over 1 GB in your home folder show up here.', '~'],
+    large_files: ['No large files', `Files over 1 GB in your home folder${IS_WINDOWS ? ' and other drives' : ''} show up here.`, '~'],
     downloads: ['No old downloads', 'Downloads nobody changed for 90 days show up here.', '~/Downloads'],
     duplicates: ['No duplicates', 'Exact copies of files over 1 MB show up here.', '~'],
     leftovers: ['No leftovers', 'Settings and data of apps you removed show up here after 90 days unused.', '~/.config, ~/.local/share'],

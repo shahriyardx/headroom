@@ -3,9 +3,15 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
-use windows_sys::Win32::Foundation::CloseHandle;
-use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Ioctl::{
+    PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
+};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
@@ -24,6 +30,60 @@ pub fn disk(path: &Path) -> Option<(u64, u64)> {
     // SAFETY: `p` is a NUL-terminated wide string; the out pointers are valid u64s.
     let ok = unsafe { GetDiskFreeSpaceExW(p.as_ptr(), &mut avail, &mut total, &mut free) };
     (ok != 0).then_some((total, free))
+}
+
+/// Internal drives other than the one that holds `home` (see `scan::is_data_drive`).
+pub fn data_drives(home: &Path) -> Vec<PathBuf> {
+    let home_letter = home.to_string_lossy().chars().next().map(|c| c.to_ascii_uppercase());
+    // SAFETY: no arguments; returns a bit mask of drive letters.
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| char::from(b'A' + i))
+        .filter(|l| Some(*l) != home_letter)
+        .filter_map(|l| {
+            let root = format!("{l}:\\");
+            // SAFETY: NUL-terminated wide string.
+            let kind = unsafe { GetDriveTypeW(wide(OsStr::new(&root)).as_ptr()) };
+            let (bus, removable) = bus_type(l)?;
+            crate::scan::is_data_drive(kind, bus, removable).then(|| PathBuf::from(root))
+        })
+        .collect()
+}
+
+/// The bus a drive's disk hangs on (USB, SATA, NVMe...) and whether it says it is removable.
+fn bus_type(letter: char) -> Option<(i32, bool)> {
+    let dev = wide(OsStr::new(&format!("\\\\.\\{letter}:")));
+    // SAFETY: NUL-terminated name; no access rights asked, only a property query follows.
+    let h = unsafe { CreateFileW(dev.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut()) };
+    if h == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let q = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
+    // Room for the descriptor and the text after it; u64s keep it aligned.
+    let mut buf = [0u64; 128];
+    let mut got = 0u32;
+    // SAFETY: valid handle, input and output buffers with their true sizes.
+    let ok = unsafe {
+        let ok = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&q as *const STORAGE_PROPERTY_QUERY).cast(),
+            std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            buf.as_mut_ptr().cast(),
+            std::mem::size_of_val(&buf) as u32,
+            &mut got,
+            std::ptr::null_mut(),
+        );
+        CloseHandle(h);
+        ok
+    };
+    if ok == 0 || (got as usize) < std::mem::size_of::<STORAGE_DEVICE_DESCRIPTOR>() {
+        return None;
+    }
+    // SAFETY: the buffer is aligned and holds a whole descriptor (checked above).
+    let d = unsafe { &*(buf.as_ptr() as *const STORAGE_DEVICE_DESCRIPTOR) };
+    Some((d.BusType, d.RemovableMedia))
 }
 
 /// (bytes, items) in the Recycle Bins of all drives.

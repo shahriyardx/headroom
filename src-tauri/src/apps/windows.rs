@@ -21,6 +21,8 @@ pub struct Entry {
     pub location: String,
     pub icon: String,
     pub size_kb: u64,
+    /// The app's icon as a PNG data URL (made by the PowerShell script).
+    pub png: Option<String>,
 }
 
 /// PowerShell output (`Get-ItemProperty ... | ConvertTo-Json`) -> the apps a
@@ -60,6 +62,10 @@ pub fn parse_entries(json: &str) -> Vec<Entry> {
                 location: s("InstallLocation").trim_matches('"').to_string(),
                 icon: s("DisplayIcon"),
                 size_kb: n("EstimatedSize"),
+                // Only base64 text: the value goes straight into an <img src>.
+                png: Some(s("Icon"))
+                    .filter(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c)))
+                    .map(|b| format!("data:image/png;base64,{b}")),
             })
         })
         .collect()
@@ -206,7 +212,8 @@ pub fn parse_tasklist(text: &str) -> HashSet<String> {
 }
 
 #[cfg(windows)]
-const SCRIPT: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $k='HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'; Get-ItemProperty $k -ErrorAction SilentlyContinue | Select-Object PSPath,DisplayName,DisplayVersion,Publisher,UninstallString,InstallLocation,DisplayIcon,EstimatedSize,SystemComponent,ParentKeyName,ReleaseType | ConvertTo-Json -Compress"#;
+// Icon: the DisplayIcon file ("C:\a\app.exe,0" or an .ico) as base64 PNG, or null.
+const SCRIPT: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; function ic($v) { try { $p = ($v -replace ',\s*-?\d+$', '').Trim('"', ' '); if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }; $i = if ($p -like '*.ico') { New-Object Drawing.Icon($p, 64, 64) } else { [Drawing.Icon]::ExtractAssociatedIcon($p) }; $m = New-Object IO.MemoryStream; $i.ToBitmap().Save($m, [Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($m.ToArray()) } catch { $null } }; $k='HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'; Get-ItemProperty $k -ErrorAction SilentlyContinue | Select-Object PSPath,DisplayName,DisplayVersion,Publisher,UninstallString,InstallLocation,DisplayIcon,EstimatedSize,SystemComponent,ParentKeyName,ReleaseType,@{n='Icon';e={ic $_.DisplayIcon}} | ConvertTo-Json -Compress"#;
 
 #[cfg(windows)]
 pub fn scan(home: &Path, seen: &std::sync::Mutex<HashSet<(u64, u64)>>) -> Vec<crate::model::Item> {
@@ -251,7 +258,7 @@ pub fn scan(home: &Path, seen: &std::sync::Mutex<HashSet<(u64, u64)>>) -> Vec<cr
                     running: is_running(e, &running),
                     package: false,
                     review_app: false,
-                    icon: None,
+                    icon: e.png.clone(),
                 },
                 win_leftovers(home, e, &shared),
                 seen,
@@ -267,7 +274,7 @@ mod tests {
     use super::*;
 
     const JSON: &str = r#"[
-      {"PSPath":"Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\7-Zip","DisplayName":"7-Zip 24.08 (x64)","DisplayVersion":"24.08","Publisher":"Igor Pavlov","UninstallString":"\"C:\\Program Files\\7-Zip\\Uninstall.exe\"","InstallLocation":"C:\\Program Files\\7-Zip\\","DisplayIcon":"C:\\Program Files\\7-Zip\\7zFM.exe","EstimatedSize":5800},
+      {"PSPath":"Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\7-Zip","DisplayName":"7-Zip 24.08 (x64)","DisplayVersion":"24.08","Publisher":"Igor Pavlov","UninstallString":"\"C:\\Program Files\\7-Zip\\Uninstall.exe\"","InstallLocation":"C:\\Program Files\\7-Zip\\","DisplayIcon":"C:\\Program Files\\7-Zip\\7zFM.exe","EstimatedSize":5800,"Icon":"iVBORw0KGgo="},
       {"PSPath":"Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{771FD6B0}_is1","DisplayName":"Microsoft Visual Studio Code (User)","Publisher":"Microsoft Corporation","UninstallString":"\"C:\\Users\\u\\AppData\\Local\\Programs\\Microsoft VS Code\\unins000.exe\"","InstallLocation":"C:\\Users\\u\\AppData\\Local\\Programs\\Microsoft VS Code\\","DisplayIcon":"C:\\Users\\u\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"},
       {"PSPath":"x::HKEY_LOCAL_MACHINE\\...\\KB123","DisplayName":"Security Update for X","UninstallString":"msiexec /x{A}","ReleaseType":"Security Update"},
       {"PSPath":"x::HKEY_LOCAL_MACHINE\\...\\Sys","DisplayName":"Driver","UninstallString":"x.exe","SystemComponent":1},
@@ -282,8 +289,12 @@ mod tests {
         assert!(!e[0].per_user && e[1].per_user);
         assert_eq!(e[0].key, r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Uninstall\7-Zip");
         assert_eq!(e[0].size_kb, 5800);
+        assert_eq!(e[0].png.as_deref(), Some("data:image/png;base64,iVBORw0KGgo="));
+        assert_eq!(e[1].png, None, "no icon");
         // A single app comes back as an object, not a list.
-        assert_eq!(parse_entries(r#"{"DisplayName":"One","UninstallString":"a.exe"}"#).len(), 1);
+        let one = parse_entries(r#"{"DisplayName":"One","UninstallString":"a.exe","Icon":"x\" onerror=\"y"}"#);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].png, None, "only base64 becomes an image");
         assert!(parse_entries("").is_empty());
     }
 

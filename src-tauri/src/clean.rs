@@ -1,30 +1,35 @@
 use crate::model::{Action, CleanResult, Failure, Item, Step};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use crate::util::{run_for, valid_pkg};
 use std::time::Duration;
 
 /// Time limit for one cleaning command (docker prune can take a while).
 const CLEAN_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Last check before anything is deleted.
+/// Last check before anything is deleted: inside the home folder, or inside
+/// another drive the scan covers (Windows).
 pub fn guard(path: &Path, home: &Path) -> Result<(), String> {
+    guard_in(path, &crate::scan::roots(home))
+}
+
+pub fn guard_in(path: &Path, roots: &[PathBuf]) -> Result<(), String> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!("{} contains '..', not deleted", path.display()));
     }
-    if !path.starts_with(home) || path == home {
+    let Some(root) = roots.iter().find(|r| path.starts_with(r) && path != r.as_path()) else {
         return Err(format!("{} is outside your home folder, not deleted", path.display()));
-    }
+    };
     let m = fs::symlink_metadata(path).map_err(|_| format!("{} no longer exists", path.display()))?;
     if m.file_type().is_symlink() {
         return Err(format!("{} is a link, not deleted", path.display()));
     }
     // The folders above it may be links too (~/.cache -> /elsewhere): resolve
-    // the real parent and require it inside the real home folder.
-    let real_home = fs::canonicalize(home).map_err(|e| format!("{}: {e}", home.display()))?;
+    // the real parent and require it inside the real root.
+    let real_root = fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
     let real_parent = path.parent().and_then(|p| fs::canonicalize(p).ok());
-    if !real_parent.is_some_and(|p| p.starts_with(&real_home)) {
+    if !real_parent.is_some_and(|p| p.starts_with(&real_root)) {
         return Err(format!("{} is outside your home folder (through a link), not deleted", path.display()));
     }
     Ok(())
@@ -377,6 +382,17 @@ mod tests {
         assert!(guard(&home.join("gone"), &home).unwrap_err().contains("no longer exists"));
         fs::create_dir(home.join("ok")).unwrap();
         assert!(guard(&home.join("ok"), &home).is_ok());
+    }
+
+    #[test]
+    fn guard_allows_every_scanned_drive_but_not_the_drive_itself() {
+        let (t, home) = setup();
+        let drive = t.path().join("D");
+        fs::create_dir_all(drive.join("Movies")).unwrap();
+        let roots = [home.clone(), drive.clone()];
+        assert!(guard_in(&drive.join("Movies"), &roots).is_ok());
+        assert!(guard_in(&drive, &roots).is_err());
+        assert!(guard_in(&t.path().join("E"), &roots).unwrap_err().contains("outside"));
     }
 
     #[test]

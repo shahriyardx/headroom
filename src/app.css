@@ -120,6 +120,9 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--line); flex: none; }
 .search { height: 30px; width: 220px; border: 1px solid var(--line-2); border-radius: 7px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--fg-3); }
 .search .ic { width: 14px; height: 14px; }
+/* One border: the box shows focus, not a second outline around the text. */
+.search input:focus-visible { outline: none; }
+.search:focus-within { border-color: var(--fg-3); }
 .seg { display: flex; border: 1px solid var(--line-2); border-radius: 7px; padding: 2px; }
 .seg button { padding: 3px 10px; border-radius: 5px; color: var(--fg-3); font-size: 12px; }
 .seg button.on { background: var(--hover); color: var(--fg); }

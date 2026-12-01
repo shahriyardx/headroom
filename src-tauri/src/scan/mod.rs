@@ -19,10 +19,33 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-/// Disk size, used and free for the home folder's disk.
+/// A drive scanned besides home: a fixed internal disk. Not pen drives, USB or
+/// FireWire disks, SD cards, mounted ISO or VHD files, network or CD drives.
+/// `drive_type` is GetDriveTypeW's answer, `bus` the disk's STORAGE_BUS_TYPE.
+pub fn is_data_drive(drive_type: u32, bus: i32, removable: bool) -> bool {
+    const FIXED: u32 = 3;
+    // FireWire, USB, iSCSI (network), SD, MMC, file-backed (mounted VHD or ISO).
+    const OUTSIDE: [i32; 6] = [4, 7, 9, 12, 13, 15];
+    drive_type == FIXED && !removable && !OUTSIDE.contains(&bus)
+}
+
+/// Folders the scan covers: home, and on Windows every other internal drive
+/// (people keep their files on D: and the like).
+pub fn roots(home: &Path) -> Vec<PathBuf> {
+    let home = vec![home.to_path_buf()];
+    #[cfg(windows)]
+    return [home.clone(), crate::win::data_drives(&home[0])].concat();
+    #[cfg(not(windows))]
+    home
+}
+
+/// Disk size, used and free for the home folder's disk and the other drives scanned.
 #[cfg(windows)]
 pub fn disk(home: &Path) -> Disk {
-    crate::win::disk(home).map(|(total, free)| Disk { total, used: total.saturating_sub(free), free }).unwrap_or_default()
+    roots(home)
+        .iter()
+        .filter_map(|r| crate::win::disk(r))
+        .fold(Disk::default(), |d, (total, free)| Disk { total: d.total + total, used: d.used + total.saturating_sub(free), free: d.free + free })
 }
 
 /// Disk size, used and free for the home folder's disk. `df -kP` works the
@@ -189,10 +212,20 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
 
     std::thread::scope(|s| {
         let walk = s.spawn(|| {
-            let w = projects::walk(home, &|files, dir| {
-                progress(Progress::Tick { files, path: dir.display().to_string() })
+            // One walker per drive: drives are read at the same time.
+            let roots = roots(home);
+            let tick = |files, dir: &Path| progress(Progress::Tick { files, path: dir.display().to_string() });
+            let w = std::thread::scope(|s| {
+                let hs: Vec<_> = roots.iter().map(|r| s.spawn(|| projects::walk(r, &tick))).collect();
+                hs.into_iter().fold(projects::Walk::default(), |mut w, h| {
+                    let part = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                    w.targets.extend(part.targets);
+                    w.large_files.extend(part.large_files);
+                    w.files.extend(part.files);
+                    w
+                })
             });
-            let p = projects::scan_projects(home, &w.targets, &cfg.ignored_projects, &cwds, now, &seen);
+            let p = projects::scan_projects(&roots, &w.targets, &cfg.ignored_projects, &cwds, now, &seen);
             done("projects", &p);
             let l = projects::large_file_items(&w.large_files, now);
             done("large_files", &l);
@@ -296,6 +329,21 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_internal_drives_are_scanned() {
+        let (fixed, removable, cdrom, network) = (3, 2, 5, 4);
+        let (sata, nvme, usb, sd, vhd_or_iso) = (11, 17, 7, 12, 15);
+        assert!(is_data_drive(fixed, sata, false));
+        assert!(is_data_drive(fixed, nvme, false));
+        assert!(!is_data_drive(fixed, usb, false), "USB disk");
+        assert!(!is_data_drive(removable, usb, true), "pen drive");
+        assert!(!is_data_drive(fixed, sd, false), "SD card");
+        assert!(!is_data_drive(fixed, vhd_or_iso, false), "mounted VHD");
+        assert!(!is_data_drive(cdrom, vhd_or_iso, true), "mounted ISO");
+        assert!(!is_data_drive(network, 0, false), "network drive");
+        assert!(!is_data_drive(fixed, sata, true), "disk that says it is removable");
+    }
 
     #[test]
     fn ids_are_unique_across_items_and_children() {

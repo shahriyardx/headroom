@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const TARGETS: [&str; 6] = ["node_modules", ".venv", "venv", ".next", ".turbo", "target"];
 const MARKERS: [&str; 5] = ["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "turbo.json"];
 
+#[derive(Default)]
 pub struct Walk {
     pub targets: Vec<PathBuf>,
     pub large_files: Vec<PathBuf>,
@@ -30,12 +31,30 @@ const SKIP_AT_HOME: &[&str] = &["AppData"];
 #[cfg(not(any(target_os = "macos", windows)))]
 const SKIP_AT_HOME: &[&str] = &[];
 
+/// Folders at the top of another drive that hold Windows and installed
+/// programs and games, not the user's own files.
+const SKIP_AT_DRIVE: &[&str] = &["Program Files", "Program Files (x86)", "ProgramData", "Windows", "WindowsApps", "XboxGames", "SteamLibrary", "Recovery"];
+
+/// Windows marks its own files (pagefile.sys, System Volume Information,
+/// $Recycle.Bin) as both hidden and system.
+#[cfg(windows)]
+fn system_owned(e: &fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    e.metadata().is_ok_and(|m| m.file_attributes() & 0x6 == 0x6)
+}
+#[cfg(not(windows))]
+fn system_owned(_: &fs::DirEntry) -> bool {
+    false
+}
+
 /// Walk `root` once. Skips hidden directories (except target names), never follows
 /// symlinks, silently skips unreadable directories, and does not descend into
 /// qualifying target folders. Calls `tick(files_seen, current_dir)` at most every
 /// 50 ms, and once at the end.
 pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
     let mut w = Walk { targets: vec![], large_files: vec![], files: vec![] };
+    // A drive (D:\) has no parent; home has.
+    let skip_at_root = if root.parent().is_none() { SKIP_AT_DRIVE } else { SKIP_AT_HOME };
     let mut stack = vec![root.to_path_buf()];
     let mut last = Instant::now();
     let mut current = root.to_path_buf();
@@ -54,6 +73,9 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
             let Ok(ft) = e.file_type() else { continue };
             let path = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
+            if system_owned(&e) {
+                continue;
+            }
             if ft.is_dir() {
                 if TARGETS.contains(&name.as_str()) {
                     // Never look inside a build folder, even one that is not a
@@ -61,8 +83,8 @@ pub fn walk(root: &Path, tick: &dyn Fn(u64, &Path)) -> Walk {
                     if qualifies(&path, &name) {
                         w.targets.push(path);
                     }
-                } else if dir == root && SKIP_AT_HOME.contains(&name.as_str()) {
-                    // App data folders (scanned by their own areas), not projects.
+                } else if (dir == root && skip_at_root.iter().any(|n| n.eq_ignore_ascii_case(&name))) || name.eq_ignore_ascii_case("steamapps") {
+                    // App data, programs and games, not the user's files.
                 } else if !name.starts_with('.') && same_disk(&e) && !e.metadata().is_ok_and(|m| cloud_only(&m)) {
                     stack.push(path);
                 }
@@ -100,17 +122,19 @@ fn qualifies(dir: &Path, name: &str) -> bool {
 }
 
 /// Project root for a folder's parent: its git work tree when that repo lives
-/// strictly inside home, else the parent itself. Returns (root, has_git).
+/// strictly inside the scanned root (home or a drive), else the parent itself.
+/// Returns (root, has_git).
 ///
 /// Git state is read with libgit2, never the git CLI: libgit2 does not run hooks,
 /// fsmonitor, external filter drivers or signature programs, so a booby-trapped
 /// `.git/config` cannot execute code during a scan.
-fn locate(dir: &Path, home: &Path) -> (PathBuf, bool) {
+fn locate(dir: &Path, roots: &[PathBuf]) -> (PathBuf, bool) {
     let top = Repository::discover(dir)
         .ok()
         .and_then(|r| r.workdir().map(|w| w.components().collect::<PathBuf>()));
-    match top {
-        Some(top) if top.starts_with(home) && top != home => (top, true),
+    let root = roots.iter().find(|r| dir.starts_with(r));
+    match (top, root) {
+        (Some(top), Some(root)) if top.starts_with(root) && top != *root => (top, true),
         _ => (dir.to_path_buf(), false),
     }
 }
@@ -209,7 +233,7 @@ fn project_item(
 }
 
 pub fn scan_projects(
-    home: &Path,
+    roots: &[PathBuf],
     targets: &[PathBuf],
     ignored: &[PathBuf],
     cwds: &[PathBuf],
@@ -219,7 +243,7 @@ pub fn scan_projects(
     let mut groups: BTreeMap<PathBuf, (bool, Vec<PathBuf>)> = BTreeMap::new();
     for t in targets {
         let Some(parent) = t.parent() else { continue };
-        let (root, has_git) = locate(parent, home);
+        let (root, has_git) = locate(parent, roots);
         groups.entry(root).or_insert((has_git, vec![])).1.push(t.clone());
     }
     let groups: Vec<_> = groups.into_iter().filter(|(root, _)| !ignored.contains(root)).collect();
@@ -298,7 +322,21 @@ mod tests {
     fn scan(home: &Path, ignored: &[PathBuf], cwds: &[PathBuf]) -> Vec<Item> {
         let w = walk(home, &|_, _| {});
         let seen = Mutex::new(HashSet::new());
-        scan_projects(home, &w.targets, ignored, cwds, SystemTime::now(), &seen)
+        scan_projects(&[home.to_path_buf()], &w.targets, ignored, cwds, SystemTime::now(), &seen)
+    }
+
+    #[test]
+    fn projects_on_another_drive_use_their_git_root() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, drive) = (t.path().join("home"), t.path().join("D"));
+        fs::create_dir_all(&home).unwrap();
+        repo(&drive.join("code/site"), now_secs());
+        let w = walk(&drive, &|_, _| {});
+        let seen = Mutex::new(HashSet::new());
+        let items = scan_projects(&[home, drive.clone()], &w.targets, &[], &[], SystemTime::now(), &seen);
+        assert_eq!(items.len(), 1, "{items:#?}");
+        assert_eq!(items[0].path.as_deref(), Some(drive.join("code/site").to_str().unwrap()));
+        assert_eq!(names(&items[0]), vec![".turbo", "apps/web/.next", "node_modules"]);
     }
 
     fn names(item: &Item) -> Vec<String> {
