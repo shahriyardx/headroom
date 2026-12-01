@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import StateIcon from './StateIcon.svelte';
   import Empty from './Empty.svelte';
-  import { app, busy, clear, inArea, jobState, sizeOf, tick } from './store.svelte';
+  import { app, busy, cleaning, clear, inArea, jobState, sizeOf, tick } from './store.svelte';
   import { bytes } from './format';
   import type { Item } from './types';
 
@@ -94,7 +94,7 @@
       role="button" tabindex="0" onclick={() => flip(it.id)} onkeydown={(e) => { if (e.key === 'Enter') flip(it.id); }}>
       {#if st}<StateIcon state={st} />
       {:else if it.locked}<span class="lockic" title="Locked"><Icon name="lock" /></span>
-      {:else}<button class="cb {tick(ids(it))}" aria-label="Select {it.name}" disabled={busy() || !quickPick(it)}
+      {:else}<button class="cb {tick(ids(it))}" aria-label="Select {it.name}" disabled={cleaning() || !quickPick(it)}
           title={quickPick(it) ? '' : 'Open the row to choose what to remove'} onclick={(e) => { e.stopPropagation(); toggleApp(it); }}></button>{/if}
       {#if it.icon}<img class="appic img" src={it.icon} alt="" />
       {:else}<span class="appic" style:background="hsl({hue(it.name)} 38% 34%)">{it.name.slice(0, 1).toUpperCase()}</span>{/if}
@@ -115,7 +115,7 @@
             {@const cs = jobState([c.id])}
             <div class="part">
               {#if cs}<StateIcon state={cs} />
-              {:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={busy() || !canPick(it, c)} onclick={() => togglePart(it, c)}></button>{/if}
+              {:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={cleaning() || !canPick(it, c)} onclick={() => togglePart(it, c)}></button>{/if}
               <span class="k">{c.name}<small>{c.meta}</small></span>
               <span class="p">{c.group === 'app_part' ? (detail(it) || short(c.path)) : short(c.path)}</span>
               <span class="z num">{bytes(c.size)}</span>
@@ -138,7 +138,7 @@
   <div class="bar">
     <span class="sel"><b>{chosenApps.length} {chosenApps.length === 1 ? 'app' : 'apps'}</b> · <b class="num">{bytes(sizeOf(chosen))}</b> will be removed</span>
     <div class="r">
-      <button class="btn quiet" disabled={busy()} onclick={() => clear(allParts.map((p) => p.id))}>Clear selection</button>
+      <button class="btn quiet" disabled={cleaning()} onclick={() => clear(allParts.map((p) => p.id))}>Clear selection</button>
       <button class="btn pri" disabled={!chosen.length || busy()} onclick={() => (app.confirm = chosen.map((p) => p.id))}>
         Uninstall {chosenApps.length || ''} {chosenApps.length === 1 ? 'app' : 'apps'}
       </button>

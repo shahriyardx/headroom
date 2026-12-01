@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { AREAS, TO_TRASH, TRASH } from './groups';
-  import { app, busy, clear, ignore, inArea, jobState, leafIds, sizeOf, tick, toggle } from './store.svelte';
+  import { app, busy, cleaning, clear, ignore, inArea, jobState, leafIds, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import Empty from './Empty.svelte';
   import { bytes, tilde, where } from './format';
@@ -72,7 +72,7 @@
     <div class="tr" class:work={st === 'work'} class:gone={st === 'ok'} class:failed={st === 'fail'} class:open={app.open === it.id} class:dim={tick(ids) === 'off'} role="button" tabindex="0"
       onclick={() => flip(it.id)} onkeydown={(e) => { if (e.key === 'Enter') flip(it.id); }}>
       {#if st}<StateIcon state={st} />{:else}
-        <button class="cb {tick(ids)}" aria-label="Select {it.name}" disabled={busy()} onclick={(e) => { e.stopPropagation(); toggle(ids); }}></button>{/if}
+        <button class="cb {tick(ids)}" aria-label="Select {it.name}" disabled={cleaning()} onclick={(e) => { e.stopPropagation(); toggle(ids); }}></button>{/if}
       <div><div class="nm">{it.name}</div>{#if it.path}<div class="pth">{where(it, home)}</div>{/if}</div>
       {#if projects}
         <div class="fl">{#each it.children as c, i (c.id)}{#if i}{' · '}{/if}<span class:b={app.selected.has(c.id)}>{c.name}</span>{/each}</div>
@@ -89,7 +89,7 @@
           {#each it.children as c, ci (c.id)}
             {@const cs = jobState([c.id])}
             <div class="fold" class:wide={dupes}>
-              {#if cs}<StateIcon state={cs} />{:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={busy()} onclick={() => toggle([c.id])}></button>{/if}
+              {#if cs}<StateIcon state={cs} />{:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={cleaning()} onclick={() => toggle([c.id])}></button>{/if}
               <span class="n">{dupes ? tilde(c.name) : c.name}</span><span class="d">{dupes && ci === 0 ? 'oldest · ' : ''}{c.meta}</span><span class="z num">{bytes(c.size)}</span>
             </div>
           {/each}
@@ -103,7 +103,7 @@
             <div class="links">
               {#if it.path}<button onclick={() => revealItemInDir(it.path!)}>Open folder</button>{/if}
               {#if projects}<button onclick={() => ignore(it)}>Never suggest this project</button>{/if}
-              {#if dupes}<button disabled={busy()} onclick={() => keepOldest(it)}>Keep oldest, tick the rest</button>{/if}
+              {#if dupes}<button disabled={cleaning()} onclick={() => keepOldest(it)}>Keep oldest, tick the rest</button>{/if}
             </div>
           </div>
         </div>
@@ -121,7 +121,7 @@
     · <b class="num">{bytes(sizeOf(chosen))}</b>
   </span>
   <div class="r">
-    <button class="btn quiet" disabled={busy()} onclick={() => clear(allLeaves.map((l) => l.id))}>Clear selection</button>
+    <button class="btn quiet" disabled={cleaning()} onclick={() => clear(allLeaves.map((l) => l.id))}>Clear selection</button>
     <button class="btn pri" disabled={!chosen.length || busy()} onclick={() => (app.confirm = chosen.map((l) => l.id))}>
       {TO_TRASH.includes(area) ? `Move ${bytes(sizeOf(chosen))} to ${TRASH}` : `Delete ${bytes(sizeOf(chosen))}`}
     </button>

@@ -83,7 +83,7 @@
           onclick={() => { app.view = GROUPS[g.key].area; app.open = null; }}
           onkeydown={(e) => { if (e.key === 'Enter') app.view = GROUPS[g.key].area; }}>
           {#if st}<StateIcon state={st} />{:else}
-            <button class="cb {tick(g.ids)}" aria-label="Select {GROUPS[g.key].label}" disabled={busy()}
+            <button class="cb {tick(g.ids)}" aria-label="Select {GROUPS[g.key].label}" disabled={cleaning()}
               onclick={(e) => { e.stopPropagation(); toggle(g.ids); }}></button>{/if}
           <span class="tile"><Icon name={GROUPS[g.key].icon} /></span>
           <div class="t"><div>{GROUPS[g.key].label}</div><div>{st === 'work' ? 'Cleaning…' : st === 'ok' ? 'Done' : st === 'fail' ? 'Some items could not be cleaned' : st === 'queued' ? 'Waiting' : GROUPS[g.key].note(g.items)}</div></div>

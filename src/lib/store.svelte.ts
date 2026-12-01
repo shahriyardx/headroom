@@ -73,9 +73,11 @@ export async function scan(quiet = false) {
   });
   try {
     const r = await invoke<ScanResult>('scan');
+    // A quiet rescan keeps what the person ticked meanwhile (ids stay the same).
+    const kept = quiet ? new Set(app.selected) : null;
     app.result = r;
     app.selected.clear();
-    for (const l of leaves()) if (l.selected) app.selected.add(l.id);
+    for (const l of leaves()) if (kept ? kept.has(l.id) : l.selected) app.selected.add(l.id);
     app.scannedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     app.scanSecs = (Date.now() - app.started) / 1000;
     if (!quiet) app.reveal = true;
@@ -159,9 +161,10 @@ export function jobState(ids: string[]): null | 'queued' | 'work' | 'ok' | 'fail
   return 'queued';
 }
 
+/** A clean is running: nothing can be ticked. A rescan after it still lets you tick (ids stay the same). */
 export const cleaning = () => !!app.job && !app.job.done;
 
-/** True while cleaning, or while a scan may still change what ids point at. */
+/** True while cleaning or scanning: nothing can be removed. */
 export const busy = () => (!!app.job && !app.job.done) || app.scanning || !!app.refreshing;
 
 export async function ignore(item: Item) {
