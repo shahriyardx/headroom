@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { AREAS, TO_TRASH, TRASH } from './groups';
+  import { AREAS, FILES_APP, TO_TRASH, TRASH } from './groups';
   import { app, busy, cleaning, clear, ignore, inArea, jobState, leafIds, sizeOf, tick, toggle } from './store.svelte';
   import StateIcon from './StateIcon.svelte';
   import Empty from './Empty.svelte';
@@ -90,7 +90,8 @@
             {@const cs = jobState([c.id])}
             <div class="fold" class:wide={dupes}>
               {#if cs}<StateIcon state={cs} />{:else}<button class="cb {app.selected.has(c.id) ? 'on' : 'off'}" aria-label="Select {c.name}" disabled={cleaning()} onclick={() => toggle([c.id])}></button>{/if}
-              <span class="n">{dupes ? tilde(c.name) : c.name}</span><span class="d">{dupes && ci === 0 ? 'oldest · ' : ''}{c.meta}</span><span class="z num">{bytes(c.size)}</span>
+              {#if dupes && c.path}<button class="n reveal" title="Show in {FILES_APP}" onclick={() => revealItemInDir(c.path!)}>{tilde(c.name)}</button>
+              {:else}<span class="n">{c.name}</span>{/if}<span class="d">{dupes && ci === 0 ? 'oldest · ' : ''}{c.meta}</span><span class="z num">{bytes(c.size)}</span>
             </div>
           {/each}
           <div class="info">

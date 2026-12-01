@@ -8,6 +8,8 @@ export const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.
 
 /** What the Trash and the logs are called on this system. */
 export const TRASH = IS_WINDOWS ? 'Recycle Bin' : 'Trash';
+/** The app that shows files. */
+export const FILES_APP = IS_WINDOWS ? 'Explorer' : IS_LINUX ? 'Files' : 'Finder';
 const WIN_LABEL: Record<string, string> = { trash: 'Recycle Bin', logs: 'Crash reports', packages: 'System files' };
 
 const ALL_AREAS = [

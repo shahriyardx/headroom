@@ -150,6 +150,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .fold.wide { grid-template-columns: 16px minmax(0, 1fr) 200px 72px; }
 .fold .cb { width: 14px; height: 14px; }
 .fold .n { font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold .reveal:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .fold .d { color: var(--fg-3); font-size: 12px; }
 .fold .z { font-family: var(--mono); font-size: 12px; text-align: right; }
 .info { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 14px; }
