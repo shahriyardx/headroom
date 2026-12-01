@@ -35,6 +35,15 @@ pub fn guard_in(path: &Path, roots: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// The readable part of a Trash error. Windows wraps it as
+/// `Os { code: .., description: "windows error: <path>: <reason> (0x..)" }`.
+pub fn short_error(e: &str) -> String {
+    let Some((_, d)) = e.split_once("description: \"") else { return e.to_string() };
+    let d = d.trim_end_matches(['"', ' ', '}']);
+    let reason = d.rsplit(": ").next().unwrap_or(d);
+    reason.split(" (0x").next().unwrap_or(reason).trim().to_string()
+}
+
 /// Last check before moving an app bundle to the Trash (macOS): an `.app`
 /// directly inside /Applications or ~/Applications, not a link, no `..`.
 pub fn guard_app(path: &Path, home: &Path) -> Result<(), String> {
@@ -125,7 +134,7 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
         }
         Action::TrashFile(p) => {
             guard(p, home)?;
-            trash::delete(p).map_err(|e| e.to_string())
+            trash::delete(p).map_err(|e| short_error(&e.to_string()))
         }
         Action::RemoveFiles(files) => {
             for f in files {
@@ -139,7 +148,7 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
         Action::TrashPaths(paths) => {
             for p in paths {
                 guard(p, home)?;
-                trash::delete(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                trash::delete(p).map_err(|e| format!("{}: {}", p.display(), short_error(&e.to_string())))?;
             }
             Ok(())
         }
@@ -174,9 +183,13 @@ fn report(res: &mut CleanResult, it: &Item, r: Result<(), String>, frees: bool, 
     match r {
         Ok(()) if frees => {
             res.freed += it.size;
+            res.done.push(it.id.clone());
             progress(&it.id, Step::Ok);
         }
-        Ok(()) => progress(&it.id, Step::Done),
+        Ok(()) => {
+            res.done.push(it.id.clone());
+            progress(&it.id, Step::Done);
+        }
         Err(message) => {
             res.failed.push(Failure { id: it.id.clone(), name: it.name.clone(), message });
             progress(&it.id, Step::Fail);
@@ -385,6 +398,13 @@ mod tests {
     }
 
     #[test]
+    fn trash_errors_are_short() {
+        let windows = r#"Error during a `trash` operation: Os { code: -2147024501, description: "windows error: C:\\Users\\a\\x.png: Access to the cloud file is denied. (0x8007018b)" }"#;
+        assert_eq!(short_error(windows), "Access to the cloud file is denied.");
+        assert_eq!(short_error("Permission denied (os error 13)"), "Permission denied (os error 13)");
+    }
+
+    #[test]
     fn guard_allows_every_scanned_drive_but_not_the_drive_itself() {
         let (t, home) = setup();
         let drive = t.path().join("D");
@@ -567,6 +587,7 @@ mod tests {
         let r = clean(&items, &["1".into()], &home, &|id, step| steps.borrow_mut().push((id.to_string(), step)));
         assert_eq!(r.freed, 0);
         assert!(r.failed.is_empty());
+        assert_eq!(r.done, vec!["1".to_string()], "done without freeing space still counts as done");
         assert_eq!(steps.into_inner().last(), Some(&("1".to_string(), Step::Done)));
     }
 

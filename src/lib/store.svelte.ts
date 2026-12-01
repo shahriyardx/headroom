@@ -90,6 +90,24 @@ export async function scan(quiet = false) {
   }
 }
 
+/** After a clean: drop what is gone and read the disk again, without a full scan. */
+async function afterClean(done: string[]) {
+  if (app.scanning || !app.result) return;
+  Object.assign(app, { scanning: true, quiet: true });
+  let ok = true;
+  try {
+    const [items, disk] = await invoke<[Item[], ScanResult['disk']]>('after_clean', { done });
+    const kept = new Set(app.selected);
+    app.result = { ...app.result, items, disk };
+    app.selected.clear();
+    for (const l of leaves()) if (kept.has(l.id)) app.selected.add(l.id);
+  } catch {
+    ok = false;
+  }
+  Object.assign(app, { scanning: false, quiet: false });
+  if (!ok) await scan(true);
+}
+
 /** Rescan Docker alone, e.g. after starting the daemon, without redoing the whole scan. */
 export async function rescanDocker() {
   const r = app.result;
@@ -134,18 +152,21 @@ export async function clean(ids: string[]) {
     if (step === 'start') job.current = job.names[id] ?? '';
     if (step === 'ok') job.freed += job.sizes[id] ?? 0;
   });
+  let done: string[] | null = null;
   try {
     const r = await invoke<CleanResult>('clean', { ids });
     job.freed = r.freed;
+    done = r.done;
     if (r.failed.length) app.last = r;
   } catch (e) {
-    app.last = { freed: job.freed, failed: [{ id: '', name: 'Clean', message: String(e) }] };
+    app.last = { freed: job.freed, failed: [{ id: '', name: 'Clean', message: String(e) }], done: [] };
   } finally {
     stop();
     job.done = true;
     job.secs = (Date.now() - job.started) / 1000;
   }
-  await scan(true);
+  if (done) await afterClean(done);
+  else await scan(true);
   setTimeout(() => {
     if (app.job === job) app.job = null;
   }, 3500);

@@ -26,8 +26,10 @@ pub struct Walk {
 /// Folders directly in home that hold app data, not projects.
 #[cfg(target_os = "macos")]
 const SKIP_AT_HOME: &[&str] = &["Library", "Applications"];
+// CrossDevice: a phone's files shown through Phone Link. Removing them there
+// would remove them from the phone.
 #[cfg(windows)]
-const SKIP_AT_HOME: &[&str] = &["AppData"];
+const SKIP_AT_HOME: &[&str] = &["AppData", "CrossDevice"];
 #[cfg(not(any(target_os = "macos", windows)))]
 const SKIP_AT_HOME: &[&str] = &[];
 

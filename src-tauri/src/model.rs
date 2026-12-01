@@ -156,6 +156,8 @@ pub struct Failure {
 pub struct CleanResult {
     pub freed: u64,
     pub failed: Vec<Failure>,
+    /// Ids whose action finished without an error.
+    pub done: Vec<String>,
 }
 
 /// Live scan updates for the scanning screen.

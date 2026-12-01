@@ -36,6 +36,8 @@ export interface ScanResult {
 export interface CleanResult {
   freed: number;
   failed: { id: string; name: string; message: string }[];
+  /** Ids whose action finished without an error. */
+  done: string[];
 }
 
 export type Progress =

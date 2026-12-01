@@ -61,6 +61,16 @@ async fn clean(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> 
     .map_err(|e| e.to_string())
 }
 
+/// Update the stored scan after a clean (see `scan::after_clean`): the items left, and the disk.
+#[tauri::command]
+async fn after_clean(state: State<'_, AppState>, done: Vec<String>) -> Result<(Vec<Item>, model::Disk), String> {
+    let items = state.items.lock().unwrap().clone();
+    let home = util::home();
+    let (items, disk) = tauri::async_runtime::spawn_blocking(move || scan::after_clean(items, &done, &home)).await.map_err(|e| e.to_string())?;
+    *state.items.lock().unwrap() = items.clone();
+    Ok((items, disk))
+}
+
 /// Measure the home folder for the disk map. Sends `map-progress` (files seen).
 #[tauri::command]
 async fn map_build(app: AppHandle, state: State<'_, AppState>) -> Result<diskmap::Node, String> {
@@ -138,7 +148,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, after_clean, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

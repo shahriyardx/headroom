@@ -50,7 +50,8 @@
     <div class="banner">
       <span>Freed <b>{bytes(app.last.freed)}</b>.{#if app.last.failed.length} {app.last.failed.length} could not be cleaned:{/if}</span>
       <button class="btn quiet" onclick={() => (app.last = null)}>Dismiss</button>
-      {#each app.last.failed as f (f.id)}<div class="fail">{f.name}: {f.message}</div>{/each}
+      {#each app.last.failed.slice(0, 3) as f (f.id)}<div class="fail" title={f.name}>{f.name.split(/[\\/]/).pop()}: {f.message}</div>{/each}
+      {#if app.last.failed.length > 3}<div class="fail">and {app.last.failed.length - 3} more</div>{/if}
     </div>
   {/if}
   {#if app.error}<div class="notice"><Icon name="alert" /><b>Scan failed</b><span>{app.error}. These numbers may be out of date.</span></div>{/if}

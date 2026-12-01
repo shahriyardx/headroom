@@ -113,6 +113,76 @@ fn assign_ids(items: &mut [Item]) {
     }
 }
 
+/// The stored scan without the `gone` items: groups shrink, empty groups go,
+/// and a set of duplicates with one copy left is no longer listed.
+pub fn without(items: Vec<Item>, gone: &HashSet<String>) -> Vec<Item> {
+    items
+        .into_iter()
+        .filter(|i| !gone.contains(&i.id))
+        .filter_map(|mut i| {
+            let before = i.children.len();
+            i.children.retain(|c| !gone.contains(&c.id));
+            let n = i.children.len();
+            if n == before {
+                return Some(i);
+            }
+            if i.group == "duplicates" {
+                if n < 2 {
+                    return None;
+                }
+                i.size = i.children[0].size * (n as u64 - 1);
+                i.meta = Some(format!("{n} copies"));
+            } else {
+                if n == 0 {
+                    return None;
+                }
+                i.size = i.children.iter().map(|c| c.size).sum();
+            }
+            Some(i)
+        })
+        .collect()
+}
+
+/// The installed apps, from the system's own list.
+fn apps(home: &Path, seen: &Mutex<HashSet<(u64, u64)>>) -> Vec<Item> {
+    #[cfg(target_os = "linux")]
+    return crate::apps::linux::scan(home, seen);
+    #[cfg(target_os = "macos")]
+    return crate::apps::macos::scan(home, seen);
+    #[cfg(windows)]
+    return crate::apps::windows::scan(home, seen);
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (home, seen);
+        vec![]
+    }
+}
+
+/// After a clean, instead of a full scan: drop what is gone, measure the
+/// Trash and the disk again. Uninstallers hand off and may be cancelled, so
+/// after one ran the app list is read again.
+pub fn after_clean(items: Vec<Item>, done: &[String], home: &Path) -> (Vec<Item>, Disk) {
+    use crate::model::Action;
+    let handed_off: HashSet<&str> = items
+        .iter()
+        .flat_map(|i| std::iter::once(i).chain(i.children.iter()))
+        .filter(|i| matches!(&i.action, Action::Uninstall(..)) || matches!(&i.action, Action::Run(p, _) if p == "steam"))
+        .map(|i| i.id.as_str())
+        .collect();
+    let recheck_apps = done.iter().any(|d| handed_off.contains(d.as_str()));
+    let gone: HashSet<String> = done.iter().filter(|d| !handed_off.contains(d.as_str())).cloned().collect();
+    let mut items = without(items, &gone);
+    items.retain(|i| i.area != "trash" && !(recheck_apps && i.area == "apps"));
+    let seen = Mutex::new(HashSet::new());
+    let mut fresh: Vec<Item> = system::scan_trash(home, &seen).into_iter().collect();
+    if recheck_apps {
+        fresh.extend(apps(home, &seen));
+    }
+    assign_ids(&mut fresh);
+    items.extend(fresh);
+    (items, disk(home))
+}
+
 /// Scan only Docker, for the Docker page's own Rescan.
 pub fn rescan_docker() -> Result<Vec<Item>, String> {
     let mut items = docker::scan_docker()?;
@@ -247,14 +317,7 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
             v
         });
         let apps = s.spawn(|| {
-            #[cfg(target_os = "linux")]
-            let v = crate::apps::linux::scan(home, &seen);
-            #[cfg(target_os = "macos")]
-            let v = crate::apps::macos::scan(home, &seen);
-            #[cfg(windows)]
-            let v = crate::apps::windows::scan(home, &seen);
-            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-            let v: Vec<Item> = vec![];
+            let v = apps(home, &seen);
             done("apps", &v);
             v
         });
@@ -329,6 +392,33 @@ pub fn scan_all(home: &Path, cfg: &Config, progress: &(dyn Fn(Progress) + Sync))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn after_a_clean_removed_items_go_and_parents_shrink() {
+        use crate::model::Action;
+        let leaf = |id: &str, group: &'static str, size| {
+            let mut i = Item::new("duplicates", group, id, size, Risk::Review, Action::None);
+            i.id = id.into();
+            i
+        };
+        let group = |id: &str, kids: Vec<Item>| {
+            let mut g = leaf(id, if id == "p" { "project" } else { "duplicates" }, 0);
+            g.children = kids;
+            g
+        };
+        let items = vec![
+            group("d", vec![leaf("d1", "dup_copy", 10), leaf("d2", "dup_copy", 10), leaf("d3", "dup_copy", 10)]),
+            group("e", vec![leaf("e1", "dup_copy", 5), leaf("e2", "dup_copy", 5)]),
+            group("p", vec![leaf("p1", "idle_projects", 7), leaf("p2", "idle_projects", 3)]),
+            leaf("x", "large_files", 9),
+        ];
+        let gone: HashSet<String> = ["d3", "e2", "p1", "x"].map(String::from).into();
+        let left = without(items, &gone);
+        let ids: Vec<&str> = left.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, vec!["d", "p"], "a group with one copy left is no longer a duplicate");
+        assert_eq!((left[0].size, left[0].meta.as_deref()), (10, Some("2 copies")));
+        assert_eq!(left[1].size, 3);
+    }
 
     #[test]
     fn only_internal_drives_are_scanned() {
