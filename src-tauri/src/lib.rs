@@ -61,6 +61,12 @@ async fn clean(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> 
     .map_err(|e| e.to_string())
 }
 
+/// The home folder and the system, known before the first scan ends.
+#[tauri::command]
+fn home_and_os() -> (String, &'static str) {
+    (util::home().display().to_string(), std::env::consts::OS)
+}
+
 /// Update the stored scan after a clean (see `scan::after_clean`): the items left, and the disk.
 #[tauri::command]
 async fn after_clean(state: State<'_, AppState>, done: Vec<String>) -> Result<(Vec<Item>, model::Disk), String> {
@@ -148,7 +154,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![scan, rescan_docker, after_clean, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
+        .invoke_handler(tauri::generate_handler![scan, rescan_docker, after_clean, home_and_os, clean, ignore_project, map_build, map_list, map_trash, startup_list, startup_set, update_mode])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

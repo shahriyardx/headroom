@@ -17,7 +17,7 @@
   import { AREAS } from '$lib/groups';
   import { watchUpdates } from '$lib/update.svelte';
 
-  const scanningView = $derived((app.scanning && !app.quiet) || app.reveal || !app.result);
+  const scanningView = $derived((app.scanning && !app.quiet && !app.browsing) || app.reveal || !app.result);
   const key = $derived(scanningView ? 'scan' : app.view);
 
   // Keyboard: 1-9 jump to a page, up/down walk the sidebar. Ignored while typing.

@@ -10,7 +10,14 @@
   const areaSize = (key: string) => (live ? app.areas[key]?.size : app.result ? sizeOf(inArea(key)) : undefined);
   // Same condition +page uses to show the scan screen: nothing to navigate to yet.
   // Locked only while a scan runs: the finished scan screen can be left from here.
-  const locked = $derived(live || !app.result);
+  // During a scan: Overview (the scan screen), Startup and every finished area open.
+  const locked = (key: string) => !app.result || (live && !['overview', 'startup'].includes(key) && !app.areas[key]);
+  function go(key: string) {
+    if (live) app.browsing = key !== 'overview';
+    app.view = key;
+    app.open = null;
+    app.reveal = false;
+  }
   const appCount = $derived(inArea('apps').length);
   import { bytes, pct } from './format';
 
@@ -46,7 +53,7 @@
   {/if}
   {#each AREAS as a, i (a.key)}
     {#if a.section && a.section !== AREAS[i - 1]?.section}<div class="grp">{a.section}</div>{/if}
-    <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} disabled={locked} onclick={() => { app.view = a.key; app.open = null; app.reveal = false; }}>
+    <button class="item" bind:this={buttons[i]} class:on={app.view === a.key} disabled={locked(a.key)} onclick={() => go(a.key)}>
       <Icon name={a.icon} />{a.label}
       {#if a.key === 'apps'}
         <span class="sz" class:hide={!app.result || live}>{appCount}</span>

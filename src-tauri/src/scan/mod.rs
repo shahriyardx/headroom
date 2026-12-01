@@ -263,6 +263,11 @@ fn area_done(area: &str, items: &[Item]) -> Progress {
         safe: bytes(Risk::Safe),
         review: bytes(Risk::Review),
         careful: bytes(Risk::Careful),
+        items: {
+            let mut v = items.to_vec();
+            assign_ids(&mut v);
+            v
+        },
     }
 }
 
@@ -469,10 +474,12 @@ mod tests {
             Item::new("projects", "active_projects", "node_modules", 10, Risk::Review, Action::None),
         ];
         let vol = Item::new("docker", "docker_volumes", "db", 5, Risk::Careful, Action::None);
-        assert_eq!(
-            area_done("projects", &[project, vol]),
-            Progress::Area { area: "projects".into(), size: 35, count: 3, safe: 20, review: 10, careful: 5 }
-        );
+        let mut items = vec![project, vol];
+        let p = area_done("projects", &items);
+        // The area's items come along, with the ids the final result gives them.
+        assign_ids(&mut items);
+        let want = Progress::Area { area: "projects".into(), size: 35, count: 3, safe: 20, review: 10, careful: 5, items };
+        assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::to_value(&want).unwrap());
     }
 
     #[test]

@@ -161,12 +161,13 @@ pub struct CleanResult {
 }
 
 /// Live scan updates for the scanning screen.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Progress {
-    /// One area finished: its total size, how many items it found, and how
-    /// many bytes fall in each risk.
-    Area { area: String, size: u64, count: u32, safe: u64, review: u64, careful: u64 },
+    /// One area finished: its total size, how many items it found, how many
+    /// bytes fall in each risk, and the items (so its page can open before
+    /// the whole scan ends).
+    Area { area: String, size: u64, count: u32, safe: u64, review: u64, careful: u64, items: Vec<Item> },
     /// Files checked so far and the folder being walked right now.
     Tick { files: u64, path: String },
 }

@@ -41,7 +41,7 @@ export interface CleanResult {
 }
 
 export type Progress =
-  | { kind: 'area'; area: string; size: number; count: number; safe: number; review: number; careful: number }
+  | { kind: 'area'; area: string; size: number; count: number; safe: number; review: number; careful: number; items: Item[] }
   | { kind: 'tick'; files: number; path: string };
 
 /** 'done': finished, but no space freed (moved to the Trash, handed to Steam). */

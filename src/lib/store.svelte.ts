@@ -14,7 +14,10 @@ export const app = $state({
   reveal: false,
   started: 0,
   scanSecs: 0,
-  areas: {} as Record<string, Extract<Progress, { kind: 'area' }>>,
+  /** Areas finished in the running scan (their items are in `result` already). */
+  areas: {} as Record<string, Omit<Extract<Progress, { kind: 'area' }>, 'items'>>,
+  /** A finished area's page is open while the scan still runs. */
+  browsing: false,
   files: 0,
   path: '',
   job: null as Job | null,
@@ -63,30 +66,47 @@ export function clear(ids: string[]) {
 export async function scan(quiet = false) {
   if (app.scanning) return;
   // A dialog opened on the old results must not survive into the new ones.
-  Object.assign(app, { scanning: true, quiet, confirm: null, areas: {}, files: 0, path: '', error: '', started: Date.now() });
+  Object.assign(app, { scanning: true, quiet, browsing: false, confirm: null, areas: {}, files: 0, path: '', error: '', started: Date.now() });
+  // A full scan fills the result area by area, so finished pages open early.
+  const first = !app.result;
+  if (!quiet) {
+    app.selected.clear();
+    if (first) {
+      const [home, os] = await invoke<[string, string]>('home_and_os');
+      app.result = { home, os, items: [], disk: { total: 0, used: 0, free: 0 }, errors: [] };
+    }
+  }
   const stop = await listen<Progress>('scan-progress', (e) => {
     const p = e.payload;
     if (p.kind === 'tick') {
       app.files = p.files;
       app.path = p.path;
-    } else app.areas[p.area] = p;
+      return;
+    }
+    const { items, ...area } = p;
+    app.areas[p.area] = area;
+    if (quiet || !app.result) return;
+    app.result.items = app.result.items.filter((i) => i.area !== p.area).concat(items);
+    for (const l of items.flatMap((i) => (i.children.length ? i.children : [i]))) if (l.selected) app.selected.add(l.id);
   });
   try {
     const r = await invoke<ScanResult>('scan');
-    // A quiet rescan keeps what the person ticked meanwhile (ids stay the same).
-    const kept = quiet ? new Set(app.selected) : null;
+    // Keep what was ticked during the scan (ids stay the same), minus what is gone.
+    const kept = new Set(app.selected);
     app.result = r;
     app.selected.clear();
-    for (const l of leaves()) if (kept ? kept.has(l.id) : l.selected) app.selected.add(l.id);
+    for (const l of leaves()) if (kept.has(l.id)) app.selected.add(l.id);
     app.scannedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     app.scanSecs = (Date.now() - app.started) / 1000;
-    if (!quiet) app.reveal = true;
+    if (!quiet && !app.browsing) app.reveal = true;
   } catch (e) {
     app.error = String(e);
+    if (first && !quiet) app.result = null;
   } finally {
     stop();
     app.scanning = false;
     app.quiet = false;
+    app.browsing = false;
   }
 }
 
