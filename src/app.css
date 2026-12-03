@@ -442,4 +442,6 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 /* macOS: the traffic lights sit inside the sidebar (overlay title bar), so the sidebar starts below them and its top strip drags the window. */
 .drag { display: none; }
 html.mac .drag { display: block; position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 2; }
-html.mac .side { padding-top: 44px; }
+html.mac .side { padding-top: 46px; }
+/* The menu bar and Dock already name the app; a logo under the traffic lights only crowds them. */
+html.mac .brand { display: none; }
