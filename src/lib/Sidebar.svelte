@@ -37,6 +37,7 @@
 </script>
 
 <aside class="side">
+  <div class="drag" data-tauri-drag-region></div>
   <i class="nav-pill" class:ready={pill.ready} style:transform="translateY({pill.y}px)" style:height="{pill.h}px"></i>
   <div class="brand"><img class="mark" src="/favicon.png" alt="" />Headroom</div>
   {#if update.version}
