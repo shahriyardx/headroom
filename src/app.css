@@ -177,9 +177,6 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .dlg .hint .ic { width: 14px; height: 14px; margin-top: 1px; }
 .dlg .ft { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 20px; }
 
-/* Brand mark breathes while busy */
-.busy .mark { animation: breathe 1.6s var(--ease) infinite; }
-@keyframes breathe { 50% { transform: scale(.55) rotate(45deg); } }
 .item .sz { }
 .item .sz.hide { visibility: hidden; }
 .btn:disabled { opacity: .45; }

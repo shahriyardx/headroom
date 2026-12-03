@@ -14,7 +14,6 @@
   import Scanning from '$lib/Scanning.svelte';
   import Access from '$lib/Access.svelte';
   import ActivityBar from '$lib/ActivityBar.svelte';
-  import { busy } from '$lib/store.svelte';
   import { AREAS } from '$lib/groups';
   import { watchUpdates } from '$lib/update.svelte';
 
@@ -45,7 +44,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="win" class:busy={app.scanning || busy()}>
+<div class="win">
   <Sidebar />
   <section class="main">
     <!-- Pages switch instantly: WebKitGTK re-renders text during whole-page fades,
