@@ -438,3 +438,8 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .access ol { text-align: left; color: var(--fg-2); margin: 0 auto 20px; padding-left: 20px; display: inline-block; }
 .access ol li { margin: 4px 0; }
 .access .acts { display: flex; gap: 8px; justify-content: center; }
+
+/* macOS: the traffic lights sit inside the sidebar (overlay title bar), so the sidebar starts below them and its top strip drags the window. */
+.drag { display: none; }
+html.mac .drag { display: block; position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 2; }
+html.mac .side { padding-top: 44px; }
