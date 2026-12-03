@@ -34,8 +34,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 /* Sidebar */
 .side { position: relative; width: 236px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; }
 .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 18px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
-.mark { width: 20px; height: 20px; border-radius: 6px; background: var(--fg); display: grid; place-items: center; }
-.mark i { width: 8px; height: 8px; border-radius: 2px; background: var(--bg); display: block; }
+.mark { width: 20px; height: 20px; flex: none; }
 .grp { font-size: 11px; color: var(--fg-3); padding: 14px 8px 6px; font-weight: 500; }
 .item { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; color: var(--fg-2); width: 100%; transition: color .2s; }
 .nav-pill { position: absolute; left: 10px; right: 10px; top: 0; border-radius: 6px; background: var(--hover); z-index: 0; }
@@ -179,7 +178,7 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .dlg .ft { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 20px; }
 
 /* Brand mark breathes while busy */
-.busy .mark i { animation: breathe 1.6s var(--ease) infinite; }
+.busy .mark { animation: breathe 1.6s var(--ease) infinite; }
 @keyframes breathe { 50% { transform: scale(.55) rotate(45deg); } }
 .item .sz { }
 .item .sz.hide { visibility: hidden; }
@@ -349,24 +348,6 @@ input { font: inherit; color: var(--fg); background: none; border: 0; outline: n
 .part .z { font-family: var(--mono); font-size: 12px; text-align: right; }
 .seg.hidden { display: none; }
 
-/* macOS draft: translucent sidebar under overlay traffic lights, system font, neutral grey selection. */
-html.mac { --sans: -apple-system, 'SF Pro Text', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, monospace; --bg: #1e1e1e; --raise: #252526; --hover: rgba(255,255,255,.1); --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14); --fg-3: #8e8e93; }
-html.mac, html.mac body { background: transparent; }
-html.mac .side { background: transparent; border-right: 1px solid rgba(0,0,0,.35); padding: 46px 10px 14px; }
-html.mac .brand { display: none; }
-html.mac .grp { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.35); padding: 16px 10px 5px; }
-html.mac .item { border-radius: 6px; padding: 4px 10px; color: var(--fg); }
-html.mac .nav-pill { background: rgba(255,255,255,.12); border-radius: 6px; }
-html.mac .item .ic, html.mac .item.on .ic { color: var(--fg-2); }
-html.mac .item:not(.on):hover { background: rgba(255,255,255,.05); }
-html.mac .disk { background: rgba(0,0,0,.16); border-color: rgba(255,255,255,.07); border-radius: 8px; }
-html.mac .view { background: var(--bg); }
-html.mac .top { background: #262626; border-bottom: 1px solid rgba(0,0,0,.4); }
-html.mac .bar { background: #262626; border-top: 1px solid rgba(0,0,0,.4); }
-html.mac .btn { border-radius: 6px; height: 26px; border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.1); box-shadow: 0 .5px 0 rgba(0,0,0,.3); }
-html.mac .btn.pri { background: #e8e8ed; border-color: transparent; color: #1c1c1e; }
-html.mac .btn.quiet { background: none; box-shadow: none; }
-html.mac .card { border-radius: 8px; }
 .row:hover, .tr:hover, .tr.open, .show-all:hover { background: rgba(255,255,255,.04); }
 /* Inset, rounded rows: hover and open states float inside the list instead of running edge to edge. */
 .list { padding: 0 12px 12px; }

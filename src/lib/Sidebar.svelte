@@ -38,7 +38,7 @@
 
 <aside class="side">
   <i class="nav-pill" class:ready={pill.ready} style:transform="translateY({pill.y}px)" style:height="{pill.h}px"></i>
-  <div class="brand"><div class="mark"><i></i></div>Headroom</div>
+  <div class="brand"><img class="mark" src="/favicon.png" alt="" />Headroom</div>
   {#if update.version}
     <div class="upd">
       {#if update.mode === 'manual'}
