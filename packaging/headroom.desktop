@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Headroom
+Comment=Find and clean what fills your disk
+Exec=headroom
+Icon=headroom
+Type=Application
+Categories=System;Utility;

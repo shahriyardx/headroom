@@ -1,48 +1,48 @@
 # Contributing
 
-## Setup
+Headroom is a Rust application. GPUI renders the desktop window, and the scanner and cleanup engine live in the same Cargo package.
 
-You need Rust, [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+## Development
+
+Install stable Rust with rustup. The Linux package build uses Rust 1.100.1. For native development, install the platform build tools.
+
+- Linux needs a C/C++ toolchain, CMake, pkg-config, the XCB, xkbcommon-x11, Wayland and fontconfig development files, and graphics drivers. See [the build image](packaging/Dockerfile) for the Ubuntu packages.
+- macOS needs Xcode Command Line Tools. GPUI compiles Metal shaders at runtime.
+- Windows needs the MSVC toolchain and Windows SDK with `fxc.exe`.
+
+Run these commands at the repository root.
 
 ```bash
-bun install
-bun run tauri dev
+cargo run --locked
+cargo test --locked --all-targets
+cargo clippy --locked --all-targets
 ```
 
-## Tests
+The app scans your home directory on launch. The read-only `cargo run --locked --example scan` command prints local paths and installed apps. Keep its output private.
 
-```bash
-cd src-tauri && cargo test
-bun run check
-```
+## Packaging
 
-## Builds
+The version comes from `Cargo.toml`. Build with `--unsigned` for a local test package in `dist/unsigned`. The release scripts write signed updater artifacts to `dist/release` when run without this flag.
 
-All builds are made locally. There is no CI.
+- Run `./build-linux.sh` on x86-64 Linux with Docker and Rust. It builds the AppImage, Debian and RPM packages inside Ubuntu 22.04. The image verifies its AppImage runtime download against a pinned digest. If the upstream continuous release changes, review the new runtime and update the digest.
+- Run `./build-mac.sh` on a Mac for a universal disk image and an app archive. The bundle targets macOS 12 or later. Set `HEADROOM_SIGN_CERT` to a local signing certificate or use the existing default in `~/.config/headroom-release/signing.p12`. Builds without that certificate use ad hoc signing.
+- Run `./build-windows.sh` in Git Bash on Windows with NSIS on PATH. Linux cross-builds need cargo-xwin, the x86_64-pc-windows-msvc Rust target, clang, LLVM, lld and makensis. Set `GPUI_SHADERS_DIR` to a copy of the matching Windows build's `target/x86_64-pc-windows-msvc/release/build/gpui_renderer_d3d11-*/out` directory containing the compiled .cso files. GPUI requires the shaders for a release build.
 
-- Linux: `./build-linux.sh` makes an AppImage, a `.deb` and a `.rpm` in `dist/release`. It builds inside an Ubuntu 22.04 Docker container, so the files also run on older distributions. It needs Docker.
-- macOS: `./build-mac.sh` makes a universal `.dmg` in `dist/release`. It must run on a Mac. Add `--upload` to attach the `.dmg` to the GitHub release of the current version.
-- Windows: `./build-windows.sh` makes a setup `.exe` in `dist/release`. It runs on Linux and cross-compiles with [cargo-xwin](https://github.com/rust-cross/cargo-xwin). It needs the `x86_64-pc-windows-msvc` Rust target, `cargo-xwin`, clang, lld, llvm and `makensis`.
-
-The version is set in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+For a local Linux install, `./install.sh` builds the executable and adds it to the current user's launcher.
 
 ## Releases and updates
 
-Installed copies of Headroom update themselves from the latest GitHub release. Each release needs:
+Bump the package version before publishing a new release. Use the existing base64-encoded Minisign updater key at `~/.config/headroom-release/updater.key` or set `HEADROOM_UPDATER_KEY` to its path. The signer expects the existing empty password. Protect the private key and keep a backup. The matching public key is in [packaging/updater.pub](packaging/updater.pub).
 
-- **The updater key** at `~/.config/headroom-release/updater.key` on every machine that builds a release (copy it to the Mac too). The build scripts sign the update files with it. Keep a backup somewhere safe and never commit it: if it is lost, installed copies can never update again. The matching public key is in `tauri.conf.json`.
-- **`./publish.sh`** after each build. It uploads that machine's files to the release `v<version>` (made if missing) and adds them to `latest.json`. Run it on Linux after `./build-linux.sh` and `./build-windows.sh`, and on the Mac with `./build-mac.sh --upload`.
+Run `./publish.sh` with GitHub CLI and Python 3 on each machine after its signed builds. It uploads the artifacts and merges the platform entries in `latest.json`. On macOS, `./build-mac.sh --upload` combines these steps.
 
-The `.deb` and `.rpm` packages update themselves too: Headroom downloads the new package and installs it after a password prompt. A build without a package (`install.sh`) shows a link to the new version instead.
+Release builds check for updates shortly after launch and every six hours. The user starts installation. Headroom verifies the signature and signed filename before installing. Local Linux builds without a package open the release page. Debug builds skip the network check.
 
 ## Safety rules
 
-Headroom deletes files, so every change must keep these rules:
-
 - Nothing is deleted without a confirmation dialog.
-- Every path goes through `guard()` in `src-tauri/src/clean.rs` right before it is deleted.
-- Symlinks are never followed.
-- Programs are started with argument lists, never through a shell.
-- Git data is read with libgit2, so a repository's hooks and filters never run.
-
-Add a test for every new delete path.
+- Check paths with `guard()` in [src/clean.rs](src/clean.rs) immediately before deletion.
+- Never follow symlinks during cleanup.
+- Start programs with argument lists. Keep user input out of shell commands.
+- Read Git data with libgit2 so repository hooks and filters never run.
+- Add a test for every new delete path.

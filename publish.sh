@@ -5,13 +5,32 @@
 # after its own build: Linux and Windows here, macOS on a Mac. Needs gh.
 set -euo pipefail
 cd "$(dirname "$0")"
-ver=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+ver=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+: "${ver:?Missing package version}"
 repo=shahriyardx/headroom
 out=dist/release
 
 files=()
-while IFS= read -r f; do files+=("$f"); done < <(cd "$out" && ls | grep -E "(_|-)${ver//./\\.}(_|-)|^SHA256SUMS-" | grep -v '\.sig$')
-[ "${#files[@]}" -gt 0 ] || { echo "No files for $ver in $out. Build first."; exit 1; }
+for os in linux windows macos; do
+  sums="SHA256SUMS-$os.txt"
+  [ -f "$out/$sums" ] || continue
+  grep -Fq "_${ver}_" "$out/$sums" || continue
+  case "$os" in
+    linux) packages=("Headroom_${ver}_amd64.AppImage" "Headroom_${ver}_amd64.deb" "Headroom-$ver-1.x86_64.rpm") ;;
+    windows) packages=("Headroom_${ver}_x64-setup.exe") ;;
+    macos) packages=("Headroom_${ver}_universal.app.tar.gz")
+           files+=("Headroom_${ver}_universal.dmg") ;;
+  esac
+  for package in "${packages[@]}"; do
+    [ -s "$out/$package" ] && [ -s "$out/$package.sig" ] || {
+      echo "Missing package or signature for $package. Rebuild before publishing." >&2
+      exit 1
+    }
+    files+=("$package")
+  done
+  files+=("$sums")
+done
+[ "${#files[@]}" -gt 0 ] || { echo "No signed files for $ver in $out. Build first."; exit 1; }
 
 gh release view "v$ver" -R "$repo" >/dev/null 2>&1 || gh release create "v$ver" -R "$repo" --title "Headroom $ver" --notes "Headroom $ver"
 (cd "$out" && gh release upload "v$ver" -R "$repo" --clobber "${files[@]}")

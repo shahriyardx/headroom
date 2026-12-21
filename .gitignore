@@ -1,10 +1,12 @@
 .superpowers/
-node_modules/
+target/
 dist/
-src-tauri/target/
+
+# Locally generated output from older checkouts
+node_modules/
 build/
 .svelte-kit/
-dist/
+**/gen/schemas/
 
 # Private planning notes and mockups (contain local machine data)
 docs/superpowers/

@@ -1,6 +1,6 @@
 # Headroom
 
-A small, fast disk cleaner for developers.
+A native disk cleaner for developers, built with Rust and GPUI.
 
 ![Headroom](docs/screenshot.png)
 
@@ -16,7 +16,11 @@ It also uninstalls apps together with the cache and settings they leave behind.
 - Uninstalls apps and their leftovers
 - Never deletes anything without your confirmation
 
-## Install
+## Run the GPUI app from source
+
+With Rust and the [platform build tools](CONTRIBUTING.md#development) installed, run `cargo run --locked` from the repository root. On Linux, `./install.sh` builds and installs the native app for the current user.
+
+## Install a published release
 
 Download Headroom from the [releases page](../../releases/latest).
 

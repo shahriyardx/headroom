@@ -1,0 +1,56 @@
+[package]
+name = "headroom"
+version = "0.0.7"
+description = "Find and clean what fills your disk"
+edition = "2024"
+license = "MIT"
+default-run = "headroom"
+
+[lib]
+name = "headroom_lib"
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+base64 = "0.22"
+git2 = { version = "0.20", default-features = false }
+gpui = "0.3"
+gpui-component = "1.1"
+gpui_platform = { version = "0.3", features = ["wayland", "x11", "font-kit", "runtime_shaders"] }
+minisign-verify = "0.3"
+rayon = "1"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+trash = "5"
+ureq = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+minisign = "0.7"
+
+[[example]]
+name = "sign"
+path = "packaging/sign.rs"
