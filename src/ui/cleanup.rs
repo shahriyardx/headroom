@@ -12,6 +12,8 @@ pub(super) struct Cleanup {
     pub processed: usize,
     pub failed: usize,
     pub freed: u64,
+    /// Every leaf id in this job, finished or not.
+    pub ids: HashSet<String>,
     pending: HashMap<String, (usize, usize)>,
     active: HashMap<String, (usize, usize)>,
 }
@@ -32,6 +34,7 @@ impl Cleanup {
             processed: 0,
             failed: 0,
             freed: 0,
+            ids: pending.keys().cloned().collect(),
             pending,
             active: HashMap::new(),
         }

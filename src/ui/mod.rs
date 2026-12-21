@@ -70,6 +70,8 @@ pub struct Headroom {
     activity: Option<&'static str>,
     notice: String,
     confirm: Option<Confirmation>,
+    // Item ids confirmed while a cleanup runs. They start when it finishes.
+    queue: Vec<String>,
     startup: Vec<startup::Entry>,
     folder: Option<Folder>,
     needs_access: bool,
@@ -115,6 +117,7 @@ impl Headroom {
             activity: None,
             notice: String::new(),
             confirm: None,
+            queue: vec![],
             startup: vec![],
             folder: None,
             needs_access: !full_access(),
@@ -194,15 +197,16 @@ impl Headroom {
                 let cleaning = matches!(&msg, Message::Cleaning(..));
                 if !this
                     .update(cx, |s, cx| {
-                        s.receive(msg, cx);
+                        let mut finished = s.receive(msg, cx);
                         if cleaning {
                             // Apply queued item events together, including the final result.
                             while let Ok(next) = rx.try_recv() {
-                                s.receive(next, cx);
+                                finished |= s.receive(next, cx);
                             }
                         }
                         cx.notify();
-                        s.activity.is_some()
+                        // The final message may already have started the next queued job.
+                        !finished && s.activity.is_some()
                     })
                     .unwrap_or(false)
                 {
@@ -219,6 +223,7 @@ impl Headroom {
                     s.activity = None;
                     s.cleanup = None;
                     s.measuring_path = None;
+                    s.queue.clear();
                     s.notice = "Operation interrupted. Rescan before continuing.".into();
                     cx.notify();
                 }
@@ -228,7 +233,9 @@ impl Headroom {
         cx.notify();
     }
 
-    fn receive(&mut self, msg: Message, cx: &mut Cx) {
+    /// Applies one worker message. Returns true for the final message of an operation.
+    fn receive(&mut self, msg: Message, cx: &mut Cx) -> bool {
+        let mut next = false;
         match msg {
             Message::Progress(p) => {
                 match p {
@@ -240,7 +247,7 @@ impl Headroom {
                         self.finished.insert(area);
                     }
                 }
-                return;
+                return false;
             }
             Message::Scanned(r) => {
                 self.results_ready = true;
@@ -255,7 +262,7 @@ impl Headroom {
                 if let Some(job) = self.cleanup.as_mut() {
                     job.record(&self.items, id, step);
                 }
-                return;
+                return false;
             }
             Message::Cleaned(r, items, disk) => {
                 self.items = items;
@@ -272,6 +279,7 @@ impl Headroom {
                     self.notice
                         .push_str(&format!("\n{} — {}", f.name, f.message));
                 }
+                next = true;
             }
             Message::Docker(r) => {
                 self.errors.retain(|e| e.area != "docker");
@@ -313,6 +321,38 @@ impl Headroom {
         self.cleanup = None;
         self.measuring_path = None;
         self.activity = None;
+        // An open dialog blocks new work. Accepting it starts the queue instead.
+        if next && self.confirm.is_none() && !self.queue.is_empty() {
+            let ids = std::mem::take(&mut self.queue);
+            self.start_clean(ids, cx);
+        }
+        true
+    }
+
+    fn start_clean(&mut self, mut ids: Vec<String>, cx: &mut Cx) {
+        // A queued item can be gone after the cleanup before it.
+        let live = self
+            .items
+            .iter()
+            .flat_map(leaves)
+            .map(|l| l.id.clone())
+            .collect::<HashSet<_>>();
+        ids.retain(|id| live.contains(id));
+        if ids.is_empty() {
+            return;
+        }
+        self.cleanup = Some(cleanup::Cleanup::new(&self.items, &ids));
+        self.refresh_while_busy("Cleaning", Duration::from_secs(1), cx);
+        let items = self.items.clone();
+        self.work("Cleaning", cx, move |tx| {
+            cleanup::background_priority();
+            let home = util::home();
+            let result = clean::clean(&items, &ids, &home, &|id, step| {
+                let _ = tx.send_blocking(Message::Cleaning(id.into(), step));
+            });
+            let (items, disk) = scan::after_clean(items, &result.done, &home);
+            Ok(Message::Cleaned(result, items, disk))
+        });
     }
 
     fn scan(&mut self, cx: &mut Cx) {
@@ -342,7 +382,9 @@ impl Headroom {
         if self.confirm.is_some() || self.needs_access {
             return;
         }
-        if self.activity.is_some() || self.results_ready {
+        // Item pages stay open during a cleanup so more items can be queued.
+        let cleaning = self.activity == Some("Cleaning") && !matches!(page, "startup" | "diskmap");
+        if self.activity.is_some() && !cleaning || self.results_ready {
             return;
         }
         self.page = page;
@@ -455,24 +497,24 @@ impl Headroom {
     }
 
     fn accept(&mut self, cx: &mut Cx) {
-        if self.activity.is_some() {
+        let cleaning = self.activity == Some("Cleaning");
+        if self.activity.is_some() && !cleaning {
             return;
         }
         match self.confirm.take() {
-            Some(Confirmation::Clean(ids)) => {
-                self.cleanup = Some(cleanup::Cleanup::new(&self.items, &ids));
-                self.refresh_while_busy("Cleaning", Duration::from_secs(1), cx);
-                let items = self.items.clone();
-                self.work("Cleaning", cx, move |tx| {
-                    cleanup::background_priority();
-                    let home = util::home();
-                    let result = clean::clean(&items, &ids, &home, &|id, step| {
-                        let _ = tx.send_blocking(Message::Cleaning(id.into(), step));
-                    });
-                    let (items, disk) = scan::after_clean(items, &result.done, &home);
-                    Ok(Message::Cleaned(result, items, disk))
-                });
+            Some(Confirmation::Clean(ids)) if cleaning => {
+                for id in ids {
+                    if !self.queue.contains(&id) {
+                        self.queue.push(id);
+                    }
+                }
             }
+            Some(Confirmation::Clean(ids)) => {
+                let mut all = std::mem::take(&mut self.queue);
+                all.extend(ids.into_iter().filter(|id| !all.contains(id)).collect::<Vec<_>>());
+                self.start_clean(all, cx);
+            }
+            Some(Confirmation::Trash(_)) if cleaning => {}
             Some(Confirmation::Trash(node)) => {
                 let path = self.folder.as_ref().unwrap().path.clone();
                 self.items.clear();

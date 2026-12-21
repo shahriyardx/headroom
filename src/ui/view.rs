@@ -211,9 +211,6 @@ fn interactive(
         .active(|d| d.opacity(0.85))
         .on_click(cx.listener(move |s, _, w, cx| {
             cx.stop_propagation();
-            if s.activity == Some("Cleaning") {
-                return;
-            }
             run(s, w, cx);
             cx.notify();
         }))
@@ -328,17 +325,114 @@ fn reveal(path: &str, cx: &Cx) -> Stateful<Div> {
     .child(icon("ext", SUB).size(px(14.)))
 }
 
-fn item_frame(open: bool) -> Div {
+// Every list on every page sits in the same bordered panel with row dividers.
+fn panel() -> Div {
     col()
         .flex_none()
-        .mb_1()
-        .rounded(px(12.))
+        .overflow_hidden()
+        .bg(rgb(0x111113))
+        .rounded(px(13.))
         .border_1()
-        .border_color(rgba(0))
-        .when_else(
-            open,
-            |d| d.bg(rgb(PANEL)).border_color(rgb(EDGE)),
-            |d| d.hover(|d| d.bg(rgb(SIDE)).border_color(rgb(LINE))),
+        .border_color(rgb(LINE))
+}
+// A panel row. The panel does not clip to its rounded corners, so the first
+// and last rows round their own hover background.
+fn panel_row(row: Div, idx: usize, count: usize) -> Div {
+    row.when(idx == 0, |d| d.rounded_t(px(12.)))
+        .when(idx + 1 == count, |d| d.rounded_b(px(12.)))
+        .when(idx > 0, |d| d.border_t_1().border_color(rgb(LINE)))
+}
+fn item_frame(open: bool, idx: usize, count: usize) -> Div {
+    panel_row(col().flex_none(), idx, count).when_else(
+        open,
+        |d| d.bg(rgb(PANEL)),
+        |d| d.hover(|d| d.bg(rgb(HOVER))),
+    )
+}
+// The large summary card at the top of a page.
+fn hero(height: f32) -> Div {
+    line()
+        .relative()
+        .rounded(px(14.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(rgb(EDGE))
+        .bg(linear_gradient(
+            100.,
+            linear_color_stop(rgb(PANEL), 0.),
+            linear_color_stop(rgb(0x1b1b1f), 1.),
+        ))
+        .h(px(height))
+        .px_6()
+        .child(instruments::contours())
+}
+// One segmented control for every page filter.
+fn tabs(
+    current: &str,
+    options: impl IntoIterator<Item = (&'static str, Option<usize>)>,
+    cx: &Cx,
+) -> Div {
+    line()
+        .gap_0p5()
+        .p(px(3.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(rgb(EDGE))
+        .children(options.into_iter().map(|(name, count)| {
+            let active = current == name;
+            interactive(name, cx, move |s, _, _| {
+                s.filter = name;
+                s.limit = 80;
+                s.expanded = None;
+            })
+            .px_2p5()
+            .h(px(26.))
+            .rounded(px(6.))
+            .gap_1p5()
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .when_else(
+                active,
+                |d| d.bg(rgb(LINE)).text_color(rgb(TEXT)),
+                |d| d.text_color(rgb(DIM)).hover(|d| d.text_color(rgb(TEXT))),
+            )
+            .child(name)
+            .when_some(count, |d, n| {
+                d.child(label(n.to_string()).text_size(px(12.)))
+            })
+        }))
+}
+// A warning strip, used for scan errors and operation notices.
+fn banner(color: u32, bg: u32) -> Div {
+    line()
+        .mx_6()
+        .mb_3()
+        .px_3()
+        .py_2()
+        .gap_2p5()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(rgb(color).alpha(0.25))
+        .bg(rgb(bg))
+}
+fn empty(glyph: &str, headline: impl Into<String>, reason: impl Into<String>) -> Div {
+    col()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .flex_1()
+        .min_h(px(330.))
+        .pb_8()
+        .child(icons::empty_art(glyph))
+        .child(title(headline).text_size(px(21.)).line_height(px(30.)))
+        .child(
+            label(reason)
+                .text_size(px(14.))
+                .line_height(px(21.))
+                .text_center()
+                .max_w(px(400.))
+                .mt_2()
+                .mb_5(),
         )
 }
 
@@ -542,8 +636,7 @@ impl Headroom {
             cx.notify();
             return;
         }
-        if self.activity == Some("Cleaning")
-            || self.confirm.is_some()
+        if self.confirm.is_some()
             || k.modifiers.control
             || k.modifiers.platform
             || k.modifiers.alt
@@ -608,7 +701,8 @@ impl Headroom {
                 last = section;
             }
             let active = self.page == key;
-            let available = self.activity.is_none();
+            let available = self.activity.is_none()
+                || self.activity == Some("Cleaning") && !matches!(key, "startup" | "diskmap");
             let items = self.items.iter().filter(|i| i.area == key);
             let text = match key {
                 "overview" | "diskmap" | "startup" => String::new(),
@@ -808,41 +902,27 @@ impl Headroom {
                 review += l.size;
             }
         }
-        let hero = line()
-            .relative()
-            .rounded(px(14.))
-            .overflow_hidden()
-            .border_1()
-            .border_color(rgb(EDGE))
-            .bg(linear_gradient(
-                100.,
-                linear_color_stop(rgb(PANEL), 0.),
-                linear_color_stop(rgb(0x1b1b1f), 1.),
-            ))
-            .h(px(if roomy { 154. } else { 136. }))
-            .px_6()
-            .child(instruments::contours())
-            .child(
-                col()
-                    .gap_1()
-                    .child(
-                        line()
-                            .text_color(rgb(TEXT))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(icon("shield", TEXT).size(px(17.)))
-                            .child("Safe to clean"),
-                    )
-                    .child(instruments::amount(safe))
-                    .child(
-                        label(format!(
-                            "{} to review   ·   {} found",
-                            bytes(review),
-                            bytes(safe + review)
-                        ))
-                        .text_color(rgb(SUB))
-                        .text_size(px(13.)),
-                    ),
-            );
+        let hero = hero(if roomy { 154. } else { 136. }).child(
+            col()
+                .gap_1()
+                .child(
+                    line()
+                        .text_color(rgb(TEXT))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(icon("shield", TEXT).size(px(17.)))
+                        .child("Safe to clean"),
+                )
+                .child(instruments::amount(safe))
+                .child(
+                    label(format!(
+                        "{} to review   ·   {} found",
+                        bytes(review),
+                        bytes(safe + review)
+                    ))
+                    .text_color(rgb(SUB))
+                    .text_size(px(13.)),
+                ),
+        );
         let mut content = col().px_6().pb_5().flex_none().child(hero);
         let mut groups = groups
             .into_iter()
@@ -874,13 +954,7 @@ impl Headroom {
                     .child(fill())
                     .child(label(bytes(size)).font_weight(FontWeight::MEDIUM)),
             );
-            let mut panel = col()
-                .flex_none()
-                .overflow_hidden()
-                .bg(rgb(0x111113))
-                .rounded(px(13.))
-                .border_1()
-                .border_color(rgb(LINE));
+            let mut panel = panel();
             for (idx, &(group, ref parts, risk, total)) in rows.enumerate() {
                 let picked = parts.iter().filter(|l| self.selected.has(l)).count();
                 let (key, _, glyph, _) = page(parts[0].area);
@@ -906,12 +980,9 @@ impl Headroom {
                         .clone()
                         .unwrap_or_else(|| parts[0].name.clone()),
                 };
-                let row = result_row()
+                let row = panel_row(result_row(), idx, count)
                     .hover(|d| d.bg(rgb(HOVER)))
-                    .when(idx == 0, |d| d.rounded_t(px(12.)))
-                    .when(idx + 1 == count, |d| d.rounded_b(px(12.)))
                     .h(px(if roomy { 64. } else { 58. }))
-                    .when(idx > 0, |d| d.border_t_1().border_color(rgb(LINE)))
                     .child(
                         interactive((group, 0usize), cx, move |s, _, _| {
                             s.selected.toggle_group(&s.items, group)
@@ -955,15 +1026,11 @@ impl Headroom {
             content = content.child(panel);
         }
         if groups.is_empty() {
-            content = content.child(
-                col()
-                    .items_center()
-                    .py_8()
-                    .gap_3()
-                    .child(tile("overview", "check"))
-                    .child(title("No cleanup suggestions"))
-                    .child(label("You can still explore your files in Disk map.")),
-            );
+            content = content.child(empty(
+                "check",
+                "No cleanup suggestions",
+                "You can still explore your files in the disk map.",
+            ));
         }
         content
     }
@@ -977,8 +1044,9 @@ impl Headroom {
             _ => &[],
         };
         line()
-            .px_5()
+            .px_6()
             .pb_3()
+            .gap_3()
             .child(
                 div()
                     .flex_1()
@@ -986,17 +1054,9 @@ impl Headroom {
                     .min_w_0()
                     .child(Input::new(&self.search).prefix(icon("search", DIM).size(px(15.)))),
             )
-            .children(options.iter().map(|&name| {
-                button(name, name, cx, move |s, _, _| {
-                    s.filter = name;
-                    s.limit = 80;
-                })
-                .when(self.filter == name, |d| {
-                    d.bg(rgb(LINE))
-                        .text_color(rgb(TEXT))
-                        .border_color(rgb(0x46464e))
-                })
-            }))
+            .when(!options.is_empty(), |d| {
+                d.child(tabs(self.filter, options.iter().map(|&o| (o, None)), cx))
+            })
     }
 
     fn matches(&self, i: &Item, q: &str) -> bool {
@@ -1139,12 +1199,28 @@ impl Headroom {
             .enumerate()
             .filter(|(_, i)| self.matches(i, &q))
             .collect::<Vec<_>>();
-        let mut content = col().px_5().flex_none();
+        let mut content = col().px_6().pb_5().flex_none();
         if rows.is_empty() {
             let filtered = !q.is_empty() || self.filter != "All";
-            let failed = self.errors.iter().any(|e| e.area == self.page);
-            if failed {
-                return content;
+            if let Some(e) = self.errors.iter().find(|e| e.area == self.page) {
+                return empty(
+                    "alert",
+                    format!("Couldn’t check {}", page(self.page).1),
+                    e.message.clone(),
+                )
+                .child(
+                    button("retry-area", "Rescan", cx, |s, w, cx| {
+                        if s.page == "docker" {
+                            s.work("Checking Docker", cx, |_| {
+                                Ok(Message::Docker(scan::rescan_docker()))
+                            })
+                        } else {
+                            s.navigate("overview", w, cx);
+                            s.scan(cx);
+                        }
+                    })
+                    .child(icon("refresh", SUB).size(px(14.))),
+                );
             }
             return self.empty_state(filtered, cx);
         }
@@ -1155,7 +1231,9 @@ impl Headroom {
                 .child(fill())
                 .child(label("Size").mr_11()),
         );
-        for &(idx, i) in rows.iter().take(self.limit) {
+        let mut list = panel();
+        let shown = rows.len().min(self.limit);
+        for (n, &(idx, i)) in rows.iter().take(self.limit).enumerate() {
             let parts = leaves(i);
             let count = parts.iter().filter(|l| self.selected.has(l)).count();
             let total = parts.len() - usize::from(i.area == "duplicates");
@@ -1227,14 +1305,13 @@ impl Headroom {
                     .child(div().w(px(82.)).text_right().child(bytes(i.size)))
                     .child(row_arrow(open)),
                 );
-            // One outline around the header and details. Reserve the same space
-            // while idle so hovering never shifts the checkbox or the text.
-            let item = item_frame(open).child(row).when(open, |d| {
+            // One panel row holds the header and, when open, its details.
+            let item = item_frame(open, n, shown).child(row).when(open, |d| {
                 d.child(enter(("details", idx), self.details(idx, i, cx)))
             });
-            content = content.child(item);
+            list = list.child(item);
         }
-        content.when(rows.len() > self.limit, |d| {
+        content.child(list).when(rows.len() > self.limit, |d| {
             d.child(button("more", "Show more", cx, |s, _, _| s.limit += 100).my_3())
         })
     }
@@ -1281,11 +1358,13 @@ impl Headroom {
                 None,
             )
         };
-        let summary = if job.failed > 0 {
-            format!("{} failed   ·   ", job.failed)
-        } else {
-            String::new()
-        };
+        let mut summary = String::new();
+        if !self.queue.is_empty() {
+            summary.push_str(&format!("{} queued   ·   ", self.queue.len()));
+        }
+        if job.failed > 0 {
+            summary.push_str(&format!("{} failed   ·   ", job.failed));
+        }
         let elapsed = job.started.elapsed().as_secs();
         footer().h(px(92.)).child(
             col()
@@ -1341,10 +1420,14 @@ impl Headroom {
     }
 
     fn selection_bar(&self, cx: &Cx) -> Div {
+        let mut chosen = self.selected.chosen(&self.items, self.page);
         if let Some(job) = &self.cleanup {
-            return self.cleanup_bar(job);
+            // Offer to queue only what is not already running or waiting.
+            chosen.retain(|(_, l)| !job.ids.contains(&l.id) && !self.queue.contains(&l.id));
+            if chosen.is_empty() {
+                return self.cleanup_bar(job);
+            }
         }
-        let chosen = self.selected.chosen(&self.items, self.page);
         let extras = |d: Div| {
             d.child(button("extras", "Select extras", cx, |s, _, cx| {
                 let q = s.search.read(cx).value().trim().to_lowercase();
@@ -1379,7 +1462,6 @@ impl Headroom {
                 _ => "Select items to review before cleaning.",
             };
             return footer()
-                .h(px(60.))
                 .child(icon("checklist", DIM))
                 .child(label(prompt).text_color(rgb(SUB)).flex_1())
                 .when(self.page == "duplicates", extras)
@@ -1396,12 +1478,13 @@ impl Headroom {
         }
         let total = bytes(chosen.iter().map(|(_, l)| l.size).sum());
         let verb = match self.page {
+            _ if self.cleanup.is_some() => "Add to queue",
             "apps" if chosen.iter().any(|(_, l)| l.group == "app_part") => "Review uninstall",
             "duplicates" | "large_files" | "downloads" | "leftovers" => "Review files",
             _ => "Review cleanup",
         };
         let ids = chosen.iter().map(|(_, l)| l.id.clone()).collect::<Vec<_>>();
-        footer()
+        let bar = footer()
             .child(title(total).text_size(px(16.)))
             .child(label(format!(
                 "{} selected",
@@ -1421,7 +1504,7 @@ impl Headroom {
                 .py_2()
                 .child(label("Clear").text_size(px(13.)).text_color(rgb(SUB))),
             )
-            .when(self.activity.is_none(), |d| {
+            .when(self.activity.is_none() || self.cleanup.is_some(), |d| {
                 d.child(
                     primary("review", verb, cx, move |s, w, cx| {
                         s.focus.focus(w, cx);
@@ -1429,7 +1512,11 @@ impl Headroom {
                     })
                     .child(icon("arrow", BG).size(px(15.))),
                 )
-            })
+            });
+        match &self.cleanup {
+            Some(job) => col().child(bar).child(self.cleanup_bar(job)),
+            None => bar,
+        }
     }
 
     fn empty_state(&self, filtered: bool, cx: &Cx) -> Div {
@@ -1494,49 +1581,44 @@ impl Headroom {
                 "No iPhone backups",
                 "Local device backups will appear here.",
             ),
+            "packages" if cfg!(windows) => (
+                "No system files to clean",
+                "Temporary files and Windows Update downloads will appear here.",
+            ),
+            "packages" => (
+                "No package caches to clean",
+                "Old package versions and unused runtimes will appear here.",
+            ),
             _ => (
                 "Nothing to clean here",
-                "Explore Disk map to see how your storage is being used.",
+                "Explore the disk map to see how your storage is being used.",
             ),
         };
-        col()
-            .w_full()
-            .items_center()
-            .justify_center()
-            .flex_1()
-            .min_h(px(330.))
-            .pb_8()
-            .child(icons::empty_art(if filtered {
+        empty(
+            if filtered {
                 "search"
             } else {
                 page(self.page).2
-            }))
-            .child(title(headline).text_size(px(21.)).line_height(px(30.)))
-            .child(
-                label(reason)
-                    .text_size(px(14.))
-                    .line_height(px(21.))
-                    .text_center()
-                    .w(px(370.))
-                    .mt_2()
-                    .mb_5(),
-            )
-            .when_else(
-                filtered,
-                |d| {
-                    d.child(button("reset", "Clear filters", cx, |s, w, cx| {
-                        s.navigate(s.page, w, cx)
-                    }))
-                },
-                |d| {
-                    d.child(
-                        button("explore", "Explore disk map", cx, |s, w, cx| {
-                            s.navigate("diskmap", w, cx)
-                        })
-                        .child(icon("arrow", SUB).size(px(15.))),
-                    )
-                },
-            )
+            },
+            headline,
+            reason,
+        )
+        .when_else(
+            filtered,
+            |d| {
+                d.child(button("reset", "Clear filters", cx, |s, w, cx| {
+                    s.navigate(s.page, w, cx)
+                }))
+            },
+            |d| {
+                d.child(
+                    button("explore", "Explore disk map", cx, |s, w, cx| {
+                        s.navigate("diskmap", w, cx)
+                    })
+                    .child(icon("arrow", SUB).size(px(15.))),
+                )
+            },
+        )
     }
 
     fn startup_list(&self, cx: &Cx) -> Div {
@@ -1551,68 +1633,54 @@ impl Headroom {
             return self.empty_state(false, cx);
         }
         let enabled = self.startup.iter().filter(|e| e.on).count();
-        let mut content = col()
+        let content = col()
             .px_6()
-            .pb_6()
+            .pb_5()
             .flex_none()
             .child(
-                line()
-                    .h(px(105.))
-                    .relative()
-                    .rounded(px(14.))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(rgb(EDGE))
-                    .bg(rgb(PANEL))
-                    .px_5()
-                    .child(instruments::contours())
-                    .child(
-                        col()
-                            .gap_2()
-                            .child(
-                                title(format!("{enabled} of {total} enabled"))
-                                    .text_size(px(24.))
-                                    .line_height(px(30.)),
-                            )
-                            .child(
-                                label("Choose which apps and services start when you sign in.")
-                                    .text_size(px(13.))
-                                    .text_color(rgb(SUB)),
-                            ),
-                    ),
-            )
-            .child(
-                line().my_4().gap_1().children(
-                    [
-                        ("All", total),
-                        ("Enabled", enabled),
-                        ("Disabled", total - enabled),
-                    ]
-                    .into_iter()
-                    .map(|(name, count)| {
-                        click(name, cx, move |s, _, _| {
-                            s.filter = name;
-                            s.expanded = None;
-                        })
-                        .px_3()
-                        .h(px(32.))
-                        .text_size(px(13.))
-                        .when_else(
-                            self.filter == name,
-                            |d| d.bg(rgb(LINE)).text_color(rgb(TEXT)),
-                            |d| d.text_color(rgb(DIM)),
+                hero(105.).child(
+                    col()
+                        .gap_2()
+                        .child(
+                            title(format!("{enabled} of {total} enabled"))
+                                .text_size(px(24.))
+                                .line_height(px(30.)),
                         )
-                        .child(name)
-                        .child(label(count.to_string()).text_size(px(12.)))
-                    }),
+                        .child(
+                            label("Choose which apps and services start when you sign in.")
+                                .text_size(px(13.))
+                                .text_color(rgb(SUB)),
+                        ),
                 ),
-            );
-        let mut count = 0;
-        for (idx, e) in self.startup.iter().enumerate() {
-            if (self.filter == "Enabled" && !e.on) || (self.filter == "Disabled" && e.on) {
-                continue;
-            }
-            count += 1;
+            )
+            .child(line().my_4().child(tabs(
+                self.filter,
+                [
+                    ("All", Some(total)),
+                    ("Enabled", Some(enabled)),
+                    ("Disabled", Some(total - enabled)),
+                ],
+                cx,
+            )));
+        let shown = self
+            .startup
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| match self.filter {
+                "Enabled" => e.on,
+                "Disabled" => !e.on,
+                _ => true,
+            })
+            .collect::<Vec<_>>();
+        if shown.is_empty() {
+            return content.child(empty(
+                "power",
+                format!("No {} entries", self.filter.to_lowercase()),
+                "Change the filter to see the other startup entries.",
+            ));
+        }
+        let mut list = panel();
+        for (n, &(idx, e)) in shown.iter().enumerate() {
             let open = self.expanded == Some(idx);
             let id = e.id.clone();
             let on = e.on;
@@ -1645,7 +1713,7 @@ impl Headroom {
                             .bg(rgb(if on { BG } else { SUB })),
                     ),
             );
-            let row = line()
+            let row = result_row()
                 .h(px(68.))
                 .pr_4()
                 .gap_3()
@@ -1658,7 +1726,6 @@ impl Headroom {
                     .flex_1()
                     .min_w_0()
                     .gap_3()
-                    .group("result")
                     .child(tile(
                         "startup",
                         if matches!(e.kind, "Service" | "Launch agent" | "Scheduled task") {
@@ -1679,11 +1746,17 @@ impl Headroom {
                             .child(label(e.kind)),
                     )
                     .when(e.admin, |d| d.child(icon("lock", DIM)))
-                    .child(row_arrow(open))
                     .pr_2(),
                 )
-                .child(switch);
-            content = content.child(item_frame(open).child(row).when(open, |d| {
+                .child(switch)
+                .child(
+                    interactive(("startup-open", idx), cx, move |s, _, _| {
+                        s.expanded = (!open).then_some(idx)
+                    })
+                    .h_full()
+                    .child(row_arrow(open)),
+                );
+            list = list.child(item_frame(open, n, shown.len()).child(row).when(open, |d| {
                 d.child(enter(
                     ("startup-detail", idx),
                     col()
@@ -1701,16 +1774,7 @@ impl Headroom {
                 ))
             }));
         }
-        if count == 0 {
-            content = content.child(
-                col()
-                    .items_center()
-                    .py_6()
-                    .child(icons::empty_art("power"))
-                    .child(title(format!("No {} entries", self.filter.to_lowercase()))),
-            );
-        }
-        content
+        content.child(list)
     }
 
     fn disk_map(&self, cx: &Cx, wide: bool) -> Div {
@@ -1751,17 +1815,14 @@ impl Headroom {
                 );
         }
         let Some(folder) = &self.folder else {
-            return col()
-                .items_center()
-                .py_12()
-                .child(icons::empty_art("map"))
-                .child(title("Map unavailable"))
-                .child(
-                    button("retry-map", "Try again", cx, |s, _, cx| {
-                        s.open_folder(util::home(), None, cx)
-                    })
-                    .mt_4(),
-                );
+            return empty(
+                "map",
+                "Map unavailable",
+                "Headroom could not measure your home folder.",
+            )
+            .child(button("retry-map", "Try again", cx, |s, _, cx| {
+                s.open_folder(util::home(), None, cx)
+            }));
         };
         let home = util::home();
         let total = folder.nodes.iter().map(|n| n.size).sum::<u64>();
@@ -1769,31 +1830,30 @@ impl Headroom {
             .px_6()
             .pb_5()
             .flex_none()
-            .child(breadcrumbs(&folder.path, &home, wide, cx))
+            // Same summary card as Overview: location, big total, then details.
             .child(
-                line()
-                    .mt_4()
-                    .mb_3()
-                    .items_baseline()
-                    .child(title(bytes(total)).text_size(px(28.)).line_height(px(34.)))
-                    .child(label(format!(
-                        "in {}",
-                        quantity(folder.nodes.len(), "item")
-                    )))
-                    .child(fill())
-                    .child(label(format!(
-                        "{} files",
-                        grouped_count(folder.nodes.iter().map(|n| n.files).sum())
-                    ))),
+                hero(146.).mb_4().child(
+                    col()
+                        .flex_1()
+                        .child(breadcrumbs(&folder.path, &home, wide, cx))
+                        .child(instruments::amount(total))
+                        .child(
+                            label(format!(
+                                "{}   ·   {} files",
+                                quantity(folder.nodes.len(), "item"),
+                                grouped_count(folder.nodes.iter().map(|n| n.files).sum())
+                            ))
+                            .text_color(rgb(SUB))
+                            .text_size(px(13.)),
+                        ),
+                ),
             );
         if folder.nodes.is_empty() {
-            return content.child(
-                col()
-                    .items_center()
-                    .py_8()
-                    .child(icons::empty_art("folder"))
-                    .child(title("This folder is empty")),
-            );
+            return content.child(empty(
+                "folder",
+                "This folder is empty",
+                "Go back to see the rest of your storage.",
+            ));
         }
         let count = folder
             .nodes
@@ -1857,18 +1917,19 @@ impl Headroom {
                 .child(label("Size").w(px(80.)).text_right())
                 .child(div().w(px(70.))),
         );
+        let mut list = panel();
+        let shown = folder.nodes.len().min(self.limit);
         for (idx, n) in folder.nodes.iter().take(self.limit).enumerate() {
             let path = PathBuf::from(&n.path);
             let dir = n.dir;
             let show = path.clone();
             let node = n.clone();
-            content = content.child(
-                line()
+            list = list.child(
+                panel_row(line(), idx, shown)
                     .h(px(48.))
-                    .rounded(px(9.))
                     .pr_3()
                     .gap_0()
-                    .hover(|d| d.bg(rgb(PANEL)))
+                    .hover(|d| d.bg(rgb(HOVER)))
                     .child(
                         interactive(("entry", idx), cx, move |s, _, cx| {
                             s.open_node(&path, dir, cx)
@@ -1921,9 +1982,11 @@ impl Headroom {
                     ),
             );
         }
-        content.when(folder.nodes.len() > self.limit, |d| {
-            d.child(button("more", "Show more", cx, |s, _, _| s.limit += 100).my_3())
-        })
+        content
+            .child(list)
+            .when(folder.nodes.len() > self.limit, |d| {
+                d.child(button("more", "Show more", cx, |s, _, _| s.limit += 100).my_3())
+            })
     }
 
     fn open_node(&mut self, path: &Path, dir: bool, cx: &mut Cx) {
@@ -2049,6 +2112,9 @@ impl Headroom {
                             .child(primary(
                                 "confirm",
                                 match confirm {
+                                    Confirmation::Clean(_) if self.cleanup.is_some() => {
+                                        "Add to queue".to_string()
+                                    }
                                     Confirmation::Clean(_) => "Confirm removal".to_string(),
                                     Confirmation::Trash(_) => format!("Move to {TRASH}"),
                                 },
@@ -2087,21 +2153,16 @@ impl Render for Headroom {
             .min_h_0()
             .overflow_y_scrollbar()
             .id(self.page);
+        // An area with nothing found shows its error in the empty state instead.
+        let has_items = self.items.iter().any(|i| i.area == self.page);
         for e in &self.errors {
-            if self.page == e.area || self.page == "overview" {
+            if self.page == "overview" || self.page == e.area && has_items {
                 body = body.child(
-                    line()
-                        .mx_6()
-                        .mb_3()
-                        .p_3()
-                        .rounded_lg()
-                        .bg(rgb(0x31291f))
-                        .child(icon("alert", AMBER))
-                        .child(
-                            label(format!("{}  ·  {}", page(&e.area).1, e.message))
-                                .flex_1()
-                                .text_color(rgb(AMBER)),
-                        ),
+                    banner(AMBER, 0x2b2216).child(icon("alert", AMBER)).child(
+                        label(format!("{}  ·  {}", page(&e.area).1, e.message))
+                            .flex_1()
+                            .text_color(rgb(AMBER)),
+                    ),
                 );
             }
         }
@@ -2142,13 +2203,7 @@ impl Render for Headroom {
                         |d| {
                             d.child(enter(
                                 "notice",
-                                line()
-                                    .mx_6()
-                                    .mb_3()
-                                    .rounded_lg()
-                                    .px_3()
-                                    .py_2()
-                                    .bg(rgb(HOVER))
+                                banner(EDGE, PANEL)
                                     .child(
                                         div()
                                             .id("messages")

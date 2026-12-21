@@ -122,6 +122,21 @@ pub fn run_action(action: &Action, home: &Path) -> Result<(), String> {
             }
             Ok(())
         }
+        // `steam steam://...` becomes the Steam client itself when Steam is not
+        // running yet, and that client keeps our output pipes open. Only hand
+        // over the request: Steam shows its own confirmation dialog.
+        Action::Run(program, args) if program == "steam" => {
+            let mut child = std::process::Command::new(program)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("{program}: {e}"))?;
+            // Reap it whenever it exits so it does not linger as a zombie.
+            std::thread::spawn(move || child.wait());
+            Ok(())
+        }
         Action::Run(program, args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let out = run_for(program, &args, CLEAN_TIMEOUT)?;
